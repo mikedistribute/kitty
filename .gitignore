@@ -1,0 +1,11 @@
+.DS_Store
+.claude/
+
+android/.gradle/
+android/**/build/
+android/local.properties
+android/.idea/
+
+worker/node_modules/
+worker/.dev.vars
+worker/.wrangler/
