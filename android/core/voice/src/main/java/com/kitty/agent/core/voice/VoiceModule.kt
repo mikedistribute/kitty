@@ -12,7 +12,7 @@ abstract class VoiceModule {
     @Binds
     @Singleton
     abstract fun bindWakeWordDetector(
-        detector: OpenWakeWordTfliteWakeWordDetector,
+        detector: OpenWakeWordOnnxWakeWordDetector,
     ): WakeWordDetector
 
     @Binds

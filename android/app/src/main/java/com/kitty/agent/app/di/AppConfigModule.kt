@@ -37,8 +37,8 @@ object AppConfigModule {
     fun provideWakeWordConfig(): WakeWordConfig {
         return WakeWordConfig(
             openWakeWordAssetPath = BuildConfig.KITTY_OPENWAKEWORD_ASSET,
-            melspectrogramAssetPath = "melspectrogram.tflite",
-            embeddingAssetPath = "embedding_model.tflite",
+            melspectrogramAssetPath = "melspectrogram.onnx",
+            embeddingAssetPath = "embedding_model.onnx",
             wakePhrases = listOf("hey jarvis", "jarvis"),
         )
     }

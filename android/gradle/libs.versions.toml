@@ -13,13 +13,14 @@ datastore = "1.1.4"
 hilt = "2.59.2"
 hiltAndroidx = "1.3.0"
 ktor = "3.4.2"
+coroutines = "1.10.2"
 lifecycle = "2.9.0"
 navigationCompose = "2.9.0"
 okhttp = "4.12.0"
+onnx = "1.18.0"
 posthog = "3.41.0"
 room = "2.8.4"
 serialization = "1.11.0"
-tflite = "2.17.0"
 
 [libraries]
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
@@ -51,9 +52,10 @@ ktor-client-okhttp = { group = "io.ktor", name = "ktor-client-okhttp", version.r
 ktor-serialization-json = { group = "io.ktor", name = "ktor-serialization-kotlinx-json", version.ref = "ktor" }
 
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serialization" }
+kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnx" }
 posthog-android = { group = "com.posthog", name = "posthog-android", version.ref = "posthog" }
-tensorflow-lite = { group = "org.tensorflow", name = "tensorflow-lite", version.ref = "tflite" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
