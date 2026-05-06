@@ -1,0 +1,4 @@
+ANTHROPIC_API_KEY=sk-ant-replace-me
+ASSEMBLYAI_API_KEY=assemblyai-replace-me
+ANTHROPIC_VERSION=2023-06-01
+DEFAULT_CLAUDE_MODEL=claude-sonnet-4-5-20250929

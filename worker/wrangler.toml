@@ -1,0 +1,7 @@
+name = "kitty-claude-proxy"
+main = "src/index.ts"
+compatibility_date = "2026-04-24"
+
+[vars]
+ANTHROPIC_VERSION = "2023-06-01"
+DEFAULT_CLAUDE_MODEL = "claude-sonnet-4-5-20250929"
