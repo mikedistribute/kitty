@@ -44,7 +44,7 @@ android {
             "KITTY_POSTHOG_HOST",
             "\"${localProperty("KITTY_POSTHOG_HOST", "https://us.i.posthog.com")}\"",
         )
-        buildConfigField("String", "KITTY_OPENWAKEWORD_ASSET", "\"hey_jarvis_v0.1.onnx\"")
+        buildConfigField("String", "KITTY_OPENWAKEWORD_ASSET", "\"hi_kitty.onnx\"")
     }
 
     buildTypes {

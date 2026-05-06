@@ -39,7 +39,7 @@ object AppConfigModule {
             openWakeWordAssetPath = BuildConfig.KITTY_OPENWAKEWORD_ASSET,
             melspectrogramAssetPath = "melspectrogram.onnx",
             embeddingAssetPath = "embedding_model.onnx",
-            wakePhrases = listOf("hey jarvis", "jarvis"),
+            wakePhrases = listOf("hi kitty", "hey kitty"),
         )
     }
 

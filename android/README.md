@@ -61,7 +61,7 @@ Secrets for Claude and AssemblyAI belong in Cloudflare, never in the Android pro
 ## Wake Word
 
 The app has a `core:voice` module with an ONNX Runtime wake detector configured
-for the bundled `app/src/main/assets/hey_jarvis_v0.1.onnx` OpenWakeWord model,
+for the bundled `app/src/main/assets/hi_kitty.onnx` OpenWakeWord model,
 plus the local `melspectrogram.onnx` and `embedding_model.onnx` preprocessing
 models. There is no third-party wake-word account, dashboard, or API key in the
 Android setup.
