@@ -109,7 +109,9 @@ export default {
 };
 
 async function handleAssemblyAITemporaryToken(env: Env): Promise<Response> {
+  console.log("[stt] AssemblyAI temporary token requested.");
   if (!env.ASSEMBLYAI_API_KEY) {
+    console.error("[stt] ASSEMBLYAI_API_KEY is not configured.");
     return json({ error: "ASSEMBLYAI_API_KEY is not configured" }, 500);
   }
 
@@ -121,6 +123,7 @@ async function handleAssemblyAITemporaryToken(env: Env): Promise<Response> {
   });
 
   const responseText = await assemblyResponse.text();
+  console.log(`[stt] AssemblyAI token response status=${assemblyResponse.status} bytes=${responseText.length}.`);
   if (!assemblyResponse.ok) {
     console.error(
       `AssemblyAI token error ${assemblyResponse.status}: ${responseText.slice(0, 1000)}`,

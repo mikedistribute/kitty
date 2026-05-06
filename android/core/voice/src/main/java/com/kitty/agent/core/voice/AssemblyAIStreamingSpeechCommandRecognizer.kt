@@ -9,6 +9,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -44,11 +45,19 @@ class AssemblyAIStreamingSpeechCommandRecognizer @Inject constructor(
 
     @SuppressLint("MissingPermission")
     suspend fun listenOnce(onPartialResult: (String) -> Unit = {}): String = suspendCancellableCoroutine { continuation ->
-        if (!config.enabled || ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        if (!config.enabled) {
+            Log.w(TAG, "AssemblyAI disabled: worker base URL is blank.")
             continuation.resume("")
             return@suspendCancellableCoroutine
         }
 
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            Log.w(TAG, "AssemblyAI disabled: RECORD_AUDIO permission is missing.")
+            continuation.resume("")
+            return@suspendCancellableCoroutine
+        }
+
+        Log.i(TAG, "Starting AssemblyAI streaming STT via worker=${config.kittyWorkerBaseUrl.redactUrlForLogs()}.")
         val mainHandler = Handler(Looper.getMainLooper())
         val audioExecutor = Executors.newSingleThreadExecutor()
         val completed = AtomicBoolean(false)
@@ -78,16 +87,20 @@ class AssemblyAIStreamingSpeechCommandRecognizer @Inject constructor(
 
         val token = runCatching { fetchTemporaryToken() }.getOrDefault("")
         if (token.isBlank()) {
+            Log.w(TAG, "AssemblyAI token is blank; cannot open streaming WebSocket.")
+            audioExecutor.shutdownNow()
             continuation.resume("")
             return@suspendCancellableCoroutine
         }
 
+        Log.i(TAG, "AssemblyAI temporary token acquired; opening streaming WebSocket.")
         val request = Request.Builder()
             .url(streamingUrl(token))
             .build()
 
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                Log.i(TAG, "AssemblyAI WebSocket opened status=${response.code}.")
                 webSocketRef.set(webSocket)
                 onPartialResult("Listening...")
                 audioExecutor.execute {
@@ -101,6 +114,10 @@ class AssemblyAIStreamingSpeechCommandRecognizer @Inject constructor(
                     "Turn" -> {
                         val transcript = event.optString("transcript").trim()
                         if (transcript.isNotBlank()) {
+                            Log.d(
+                                TAG,
+                                "AssemblyAI turn transcript length=${transcript.length} end=${event.optBoolean("end_of_turn")}.",
+                            )
                             latestTranscript.set(transcript)
                             onPartialResult(transcript)
                         }
@@ -108,25 +125,34 @@ class AssemblyAIStreamingSpeechCommandRecognizer @Inject constructor(
                             complete(transcript)
                         }
                     }
-                    "Termination" -> complete(latestTranscript.get())
+                    "Termination" -> {
+                        Log.i(TAG, "AssemblyAI termination received.")
+                        complete(latestTranscript.get())
+                    }
                 }
                 val error = event.optString("error").trim()
                 if (error.isNotBlank()) {
+                    Log.w(TAG, "AssemblyAI message error=$error.")
                     complete(latestTranscript.get())
                 }
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                Log.w(TAG, "AssemblyAI WebSocket failure status=${response?.code} message=${t.message}.", t)
                 complete(latestTranscript.get())
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                Log.i(TAG, "AssemblyAI WebSocket closed code=$code reason=$reason.")
                 complete(latestTranscript.get())
             }
         }
 
         webSocketRef.set(client.newWebSocket(request, listener))
-        mainHandler.postDelayed({ complete(latestTranscript.get()) }, COMMAND_TIMEOUT_MS)
+        mainHandler.postDelayed({
+            Log.w(TAG, "AssemblyAI command capture timed out with transcript length=${latestTranscript.get().length}.")
+            complete(latestTranscript.get())
+        }, COMMAND_TIMEOUT_MS)
         continuation.invokeOnCancellation { complete(latestTranscript.get()) }
     }
 
@@ -145,16 +171,23 @@ class AssemblyAIStreamingSpeechCommandRecognizer @Inject constructor(
 
     private fun fetchTemporaryToken(): String {
         val tokenUrl = config.kittyWorkerBaseUrl.trimEnd('/') + "/v1/stt/assemblyai/token"
+        Log.i(TAG, "Requesting AssemblyAI temporary token from ${tokenUrl.redactUrlForLogs()}.")
         val request = Request.Builder()
             .url(tokenUrl)
             .post(ByteArray(0).toRequestBody(null))
             .build()
         client.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
+            Log.i(TAG, "Worker STT token response code=${response.code} bodyBytes=${body.length}.")
             if (!response.isSuccessful) {
+                Log.w(TAG, "Worker STT token request failed body=${body.take(LOG_BODY_LIMIT)}.")
                 throw IOException("Worker STT token request failed: ${response.code}")
             }
-            return JSONObject(body).optString("token").trim()
+            val token = JSONObject(body).optString("token").trim()
+            if (token.isBlank()) {
+                Log.w(TAG, "Worker STT token response did not include token body=${body.take(LOG_BODY_LIMIT)}.")
+            }
+            return token
         }
     }
 
@@ -180,12 +213,24 @@ class AssemblyAIStreamingSpeechCommandRecognizer @Inject constructor(
         )
         recorderRef.set(recorder)
 
-        runCatching { recorder.startRecording() }.getOrElse { return }
+        runCatching { recorder.startRecording() }.getOrElse { error ->
+            Log.w(TAG, "AssemblyAI microphone recording failed to start: ${error.message}.", error)
+            return
+        }
+        Log.i(TAG, "AssemblyAI microphone streaming started minBufferSize=$minBufferSize.")
         val samples = ShortArray(CHUNK_SAMPLES)
+        var chunksSent = 0
         while (!completed.get()) {
             val read = recorder.read(samples, 0, samples.size)
-            if (read <= 0) continue
+            if (read <= 0) {
+                Log.w(TAG, "AssemblyAI microphone read returned $read.")
+                continue
+            }
             webSocket.send(samples.toLittleEndianBytes(read).toByteString())
+            chunksSent += 1
+            if (chunksSent % AUDIO_CHUNK_LOG_INTERVAL == 0) {
+                Log.d(TAG, "AssemblyAI audio chunks sent=$chunksSent.")
+            }
         }
     }
 
@@ -200,9 +245,21 @@ class AssemblyAIStreamingSpeechCommandRecognizer @Inject constructor(
     }
 
     private companion object {
+        const val TAG = "Kitty.STT"
         const val SAMPLE_RATE = 16_000
         const val CHUNK_SAMPLES = 1_600
         const val BYTES_PER_SAMPLE = 2
         const val COMMAND_TIMEOUT_MS = 10_000L
+        const val AUDIO_CHUNK_LOG_INTERVAL = 20
+        const val LOG_BODY_LIMIT = 500
     }
+}
+
+private fun String.redactUrlForLogs(): String {
+    return runCatching {
+        toHttpUrl().newBuilder()
+            .query(null)
+            .build()
+            .toString()
+    }.getOrDefault(this.substringBefore('?'))
 }

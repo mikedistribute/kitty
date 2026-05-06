@@ -8,6 +8,7 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.Locale
@@ -23,10 +24,12 @@ class AndroidSpeechCommandRecognizer @Inject constructor(
         val mainHandler = Handler(Looper.getMainLooper())
         mainHandler.post {
             if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+                Log.w(TAG, "Android SpeechRecognizer is not available on this device.")
                 continuation.resume("")
                 return@post
             }
 
+            Log.i(TAG, "Starting Android SpeechRecognizer fallback.")
             val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
             var hasCompleted = false
 
@@ -52,11 +55,13 @@ class AndroidSpeechCommandRecognizer @Inject constructor(
                         ?.firstOrNull()
                         .orEmpty()
                     if (text.isNotBlank()) {
+                        Log.d(TAG, "Android SpeechRecognizer partial length=${text.length}.")
                         onPartialResult(text)
                     }
                 }
 
                 override fun onError(error: Int) {
+                    Log.w(TAG, "Android SpeechRecognizer error=$error.")
                     complete("")
                 }
 
@@ -65,6 +70,7 @@ class AndroidSpeechCommandRecognizer @Inject constructor(
                         ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()
                         .orEmpty()
+                    Log.i(TAG, "Android SpeechRecognizer final length=${text.length}.")
                     complete(text)
                 }
             })
@@ -94,5 +100,9 @@ class AndroidSpeechCommandRecognizer @Inject constructor(
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1_200L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 700L)
         }
+    }
+
+    private companion object {
+        private const val TAG = "Kitty.STT"
     }
 }
