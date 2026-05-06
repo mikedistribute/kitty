@@ -1,0 +1,8 @@
+# Copy to local.properties for local development.
+# Do not commit real values.
+
+sdk.dir=/path/to/android/sdk
+
+KITTY_CLAUDE_PROXY_BASE_URL=https://kitty-agent.example.workers.dev
+KITTY_POSTHOG_API_KEY=phc_replace_me
+KITTY_POSTHOG_HOST=https://us.i.posthog.com

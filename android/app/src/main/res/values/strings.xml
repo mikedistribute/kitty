@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kitty</string>
+    <string name="accessibility_service_label">Kitty phone action service</string>
+    <string name="accessibility_service_description">Lets Kitty inspect the visible screen and perform actions you request.</string>
+</resources>
