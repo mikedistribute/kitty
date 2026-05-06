@@ -10,10 +10,13 @@ import com.kitty.agent.core.model.ActionResult
 import com.kitty.agent.core.model.AgentAction
 import com.kitty.agent.core.model.AgentActionType
 import com.kitty.agent.core.model.ScreenSnapshot
+import com.kitty.agent.core.overlay.TouchVisualizationOverlayWindow
 import kotlinx.coroutines.delay
 import javax.inject.Inject
 
-class AndroidAccessibilityGateway @Inject constructor() : AccessibilityGateway {
+class AndroidAccessibilityGateway @Inject constructor(
+    private val touchVisualization: TouchVisualizationOverlayWindow,
+) : AccessibilityGateway {
     override suspend fun snapshot(displayId: Int): ScreenSnapshot {
         val service = AccessibilitySessionHolder.service
         if (service == null) {
@@ -97,6 +100,10 @@ class AndroidAccessibilityGateway @Inject constructor() : AccessibilityGateway {
         val node = node(action.targetElementId, displayId) ?: return missingTarget(action, displayId)
         val service = AccessibilitySessionHolder.service ?: return serviceMissing()
         val text = visibleText(node)
+        val center = nodeCenter(node)
+        if (center != null) {
+            touchVisualization.showTap(center.first.toFloat(), center.second.toFloat())
+        }
 
         val before = service.windowSignature()
         val accessibilityClicked = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
@@ -113,7 +120,6 @@ class AndroidAccessibilityGateway @Inject constructor() : AccessibilityGateway {
             )
         }
 
-        val center = nodeCenter(node)
         if (center == null) {
             Log.w(TAG, "Tap on '$text' had no effect and node has no bounds; cannot escalate.")
             return ActionResult(
@@ -142,6 +148,10 @@ class AndroidAccessibilityGateway @Inject constructor() : AccessibilityGateway {
         val node = node(action.targetElementId, displayId) ?: return missingTarget(action, displayId)
         val service = AccessibilitySessionHolder.service ?: return serviceMissing()
         val text = visibleText(node)
+        val center = nodeCenter(node)
+        if (center != null) {
+            touchVisualization.showLongPress(center.first.toFloat(), center.second.toFloat())
+        }
 
         if (node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) {
             return ActionResult(
@@ -150,12 +160,12 @@ class AndroidAccessibilityGateway @Inject constructor() : AccessibilityGateway {
                 channel = ActionExecutionChannel.Accessibility,
             )
         }
-        val center = nodeCenter(node) ?: return ActionResult(
+        val physicalCenter = center ?: return ActionResult(
             success = false,
             message = "Long press failed and node has no bounds.",
             channel = ActionExecutionChannel.Accessibility,
         )
-        val ok = service.dispatchLongPress(center.first.toFloat(), center.second.toFloat())
+        val ok = service.dispatchLongPress(physicalCenter.first.toFloat(), physicalCenter.second.toFloat())
         return ActionResult(
             success = ok,
             message = if (ok) "Long-pressed '$text' (physical)." else "Long press cancelled.",
@@ -176,6 +186,9 @@ class AndroidAccessibilityGateway @Inject constructor() : AccessibilityGateway {
 
         if (targetId != null) {
             val node = node(targetId, displayId) ?: return missingTarget(action, displayId)
+            nodeCenter(node)?.let { center ->
+                touchVisualization.showTap(center.first.toFloat(), center.second.toFloat())
+            }
             node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             delay(POST_FOCUS_SETTLE_MS)
         }
@@ -207,6 +220,9 @@ class AndroidAccessibilityGateway @Inject constructor() : AccessibilityGateway {
             ?: firstScrollableNode(displayId)
 
         val before = service.windowSignature()
+        val amount = action.amount?.coerceIn(MIN_SCROLL_PIXELS, MAX_SCROLL_PIXELS)
+            ?: DEFAULT_SCROLL_PIXELS
+        touchVisualization.showScroll(direction == ScrollDirection.Up, amount, SCROLL_GESTURE_DURATION_MS)
         val accessibilitySuccess = node?.performAction(scrollAction) == true
         delay(POST_SCROLL_SETTLE_MS)
         val after = service.windowSignature()
@@ -218,10 +234,8 @@ class AndroidAccessibilityGateway @Inject constructor() : AccessibilityGateway {
             )
         }
 
-        val amount = action.amount?.coerceIn(MIN_SCROLL_PIXELS, MAX_SCROLL_PIXELS)
-            ?: DEFAULT_SCROLL_PIXELS
         Log.i(TAG, "Accessibility scroll ${direction.label} did not change the screen; escalating to physical swipe amount=$amount.")
-        val success = service.dispatchScroll(direction == ScrollDirection.Up, amount)
+        val success = service.dispatchScroll(direction == ScrollDirection.Up, amount, SCROLL_GESTURE_DURATION_MS)
         delay(POST_GESTURE_SETTLE_MS)
         return ActionResult(
             success = success,
@@ -290,6 +304,7 @@ class AndroidAccessibilityGateway @Inject constructor() : AccessibilityGateway {
         const val POST_GESTURE_SETTLE_MS = 200L
         const val POST_FOCUS_SETTLE_MS = 220L
         const val POST_SCROLL_SETTLE_MS = 180L
+        const val SCROLL_GESTURE_DURATION_MS = 500L
         const val DEFAULT_SCROLL_PIXELS = 700
         const val MIN_SCROLL_PIXELS = 250
         const val MAX_SCROLL_PIXELS = 1_600
