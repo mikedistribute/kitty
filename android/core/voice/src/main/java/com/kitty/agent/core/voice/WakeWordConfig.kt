@@ -5,6 +5,6 @@ data class WakeWordConfig(
     val melspectrogramAssetPath: String = "melspectrogram.onnx",
     val embeddingAssetPath: String = "embedding_model.onnx",
     val wakePhrases: List<String> = listOf("hey jarvis", "jarvis"),
-    val threshold: Float = 0.08f,
+    val threshold: Float = 0.04f,
     val debounceMs: Long = 1_500L,
 )

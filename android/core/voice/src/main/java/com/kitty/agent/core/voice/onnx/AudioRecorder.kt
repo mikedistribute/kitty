@@ -53,7 +53,7 @@ internal class AudioRecorder(
         val bufferSize = maxOf(minBufferSize, BUFFER_SIZE_IN_SHORTS * 2)
         
         val audioRecord = AudioRecord(
-            MediaRecorder.AudioSource.MIC,
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
             SAMPLE_RATE,
             CHANNEL_CONFIG,
             AUDIO_FORMAT,
