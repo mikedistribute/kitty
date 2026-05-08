@@ -164,7 +164,7 @@ class KittyAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** Type into whichever editable field is currently focused. Mirrors blurr's pattern. */
+    /** Type into whichever editable field is currently focused. */
     fun typeIntoFocused(text: String): Boolean {
         val focused = findFocusedEditable() ?: return false
         val args = Bundle().apply {
@@ -209,7 +209,7 @@ class KittyAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Walks the tree once and produces three things at once (blurr's pattern):
+     * Walks the tree once and produces three things at once:
      *   - `nodes`: only INTERACTIVE nodes get sequential ids.
      *   - `elements`: same set, in `ScreenElement` form for downstream consumers.
      *   - `builder`: an indented hierarchy string for the LLM. Interactive nodes appear as

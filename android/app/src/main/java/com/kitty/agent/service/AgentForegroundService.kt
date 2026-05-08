@@ -35,7 +35,7 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class AgentForegroundService : Service() {
     // Headless tier (Tier 1 invisible overlay + Tier 2 virtual display) is paused while
-    // we get the blurr-style accessibility + intent loop solid. The headless modules and
+    // we get the accessibility + intent loop solid. The headless modules and
     // services are still in the codebase — see TODO_MULTI_AGENT.md to flip back on.
 
     @Inject lateinit var agentRuntime: AgentRuntime

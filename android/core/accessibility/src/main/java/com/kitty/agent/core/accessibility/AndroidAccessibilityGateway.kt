@@ -89,7 +89,7 @@ class AndroidAccessibilityGateway @Inject constructor(
     }
 
     /**
-     * Tap with escalation, mirroring blurr's pattern:
+     * Tap with escalation:
      *   1. AccessibilityNodeInfo.performAction(ACTION_CLICK)
      *   2. Wait 100ms, diff window signature.
      *   3. If unchanged, dispatch a physical tap at the node's center.
@@ -174,10 +174,8 @@ class AndroidAccessibilityGateway @Inject constructor(
     }
 
     /**
-     * Tap target → wait for IME → type into focused field. Matches blurr's
-     * `TapElementInputTextPressEnter` pattern but driven by Kitty's separate
-     * Tap+TypeText action vocabulary. The action is expected to provide a target element id
-     * pointing to the input field.
+     * Tap target → wait for IME → type into focused field. The action is expected to provide
+     * a target element id pointing to the input field.
      */
     private suspend fun performTextInput(action: AgentAction, displayId: Int): ActionResult {
         val targetId = action.targetElementId

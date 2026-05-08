@@ -144,8 +144,8 @@ class BackgroundActionExecutor @Inject constructor(
 
     /**
      * Resolve a Claude-supplied "open app" target. The model may pass either a package name
-     * (com.whatsapp) or a friendly label (WhatsApp); we try both. Mirrors blurr's
-     * findPackageNameFromAppName but also short-circuits when the value is a real package.
+     * (com.whatsapp) or a friendly label (WhatsApp); we try both and short-circuit when the
+     * value is a real package.
      */
     private fun resolvePackage(query: String): ResolvedApp? {
         val pm = context.packageManager

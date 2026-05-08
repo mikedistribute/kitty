@@ -1,9 +1,8 @@
 # Kitty Android
 
 Kitty is **openclicky for mobile** — an ambient Claude-powered agent you summon with a wake word.
-The product feel is borrowed from [openclicky](https://github.com/jasonkneen/openclicky) (desktop)
-and the accessibility UX takes inspiration from [blurr](https://github.com/Ayush0Chaudhary/blurr),
-while Kitty's Android codebase is its own Kotlin-first implementation.
+The Android codebase is its own Kotlin-first implementation for phone control, voice activation,
+and background task execution.
 
 See:
 - [`../ARCHITECTURE.md`](../ARCHITECTURE.md) — module map, sequence diagrams, tier router, component graph.
