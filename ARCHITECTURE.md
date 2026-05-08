@@ -3,10 +3,10 @@
 Kitty is **openclicky for mobile** — an ambient agent you summon with a wake word. It sees the
 phone screen, plans with Claude, and acts via Android intents or Accessibility.
 
-The project is a fork-in-spirit of [Ayush0Chaudhary/blurr](https://github.com/Ayush0Chaudhary/blurr)
-extended with: a Cloudflare-proxied Claude pipeline, a foreground-service agent runtime,
-hybrid action routing, and a **headless tier** (invisible foreground + virtual display) that
-lets the agent work without taking over the user's screen.
+The accessibility UX takes inspiration from [Ayush0Chaudhary/blurr](https://github.com/Ayush0Chaudhary/blurr),
+but Kitty's Android codebase is its own Kotlin-first implementation with: a Cloudflare-proxied
+Claude pipeline, a foreground-service agent runtime, hybrid action routing, and a **headless tier**
+(invisible foreground + virtual display) that lets the agent work without taking over the user's screen.
 
 ---
 
