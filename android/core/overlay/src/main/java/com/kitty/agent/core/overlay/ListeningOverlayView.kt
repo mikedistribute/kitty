@@ -99,23 +99,29 @@ internal class ListeningOverlayView(
         if (w == 0f) return
 
         val cutout = cutoutBounds(w)
-        val pillBottom = max(cutout.bottom + dp(8f), dp(36f))
-        val innerR = min(cutout.height / 2f, dp(14f))
-        val outerR = dp(16f)
+        val pillBottom = max(cutout.bottom + dp(8f), dp(34f))
+        val innerR = min(cutout.height / 2f, dp(12f))
+        val outerR = dp(18f)
 
-        buildIslandPath(w, pillBottom, cutout, innerR, outerR)
+        val wingWidth = dp(WING_WIDTH_DP)
+        val pillLeft = max(cutout.left - wingWidth, 0f)
+        val pillRight = min(cutout.right + wingWidth, w)
+
+        buildIslandPath(pillLeft, pillRight, pillBottom, cutout, innerR, outerR)
         canvas.drawPath(pillPath, pillPaint)
 
-        drawLabel(canvas, cutout, pillBottom)
-        drawIndicator(canvas, w, cutout, pillBottom)
+        drawLabel(canvas, pillLeft, cutout, pillBottom)
+        drawIndicator(canvas, pillRight, cutout, pillBottom)
     }
 
     /**
-     * Trace the dynamic island clockwise: top edge → cutout left wall down → cutout bottom →
-     * cutout right wall up → top edge → right outer corner → bottom edge → left outer corner.
+     * Trace the dynamic island clockwise from (pillLeft, 0): top edge → down cutout left wall →
+     * across cutout bottom (with inner-corner curls) → up cutout right wall → top edge →
+     * rounded outer bottom-right → bottom edge → rounded outer bottom-left.
      */
     private fun buildIslandPath(
-        w: Float,
+        pillLeft: Float,
+        pillRight: Float,
         pillBottom: Float,
         cutout: CutoutBounds,
         innerR: Float,
@@ -125,36 +131,24 @@ internal class ListeningOverlayView(
         val cr = cutout.right
         val cb = cutout.bottom
         pillPath.reset()
-        pillPath.moveTo(0f, 0f)
-        // Top edge from screen left up to the cutout.
+        pillPath.moveTo(pillLeft, 0f)
         pillPath.lineTo(cl, 0f)
-        // Down the cutout's left wall.
         pillPath.lineTo(cl, cb - innerR)
-        // Inner corner curl into the pill body.
         pillPath.quadTo(cl, cb, cl + innerR, cb)
-        // Across the cutout bottom.
         pillPath.lineTo(cr - innerR, cb)
-        // Inner corner curl back up.
         pillPath.quadTo(cr, cb, cr, cb - innerR)
-        // Up the cutout's right wall.
         pillPath.lineTo(cr, 0f)
-        // Top edge from cutout to screen right.
-        pillPath.lineTo(w, 0f)
-        // Right edge down to the outer corner.
-        pillPath.lineTo(w, pillBottom - outerR)
-        // Bottom-right outer corner.
-        pillPath.quadTo(w, pillBottom, w - outerR, pillBottom)
-        // Bottom edge to the left outer corner.
-        pillPath.lineTo(outerR, pillBottom)
-        // Bottom-left outer corner.
-        pillPath.quadTo(0f, pillBottom, 0f, pillBottom - outerR)
-        // Left edge back up to start.
+        pillPath.lineTo(pillRight, 0f)
+        pillPath.lineTo(pillRight, pillBottom - outerR)
+        pillPath.quadTo(pillRight, pillBottom, pillRight - outerR, pillBottom)
+        pillPath.lineTo(pillLeft + outerR, pillBottom)
+        pillPath.quadTo(pillLeft, pillBottom, pillLeft, pillBottom - outerR)
         pillPath.close()
     }
 
-    private fun drawLabel(canvas: Canvas, cutout: CutoutBounds, pillBottom: Float) {
-        val wingRight = cutout.left - dp(8f)
-        val available = wingRight - dp(8f)
+    private fun drawLabel(canvas: Canvas, pillLeft: Float, cutout: CutoutBounds, pillBottom: Float) {
+        val wingRight = cutout.left - dp(6f)
+        val available = wingRight - (pillLeft + dp(8f))
         if (available <= 0f) return
         val ellipsized = TextUtils.ellipsize(
             label,
@@ -167,15 +161,16 @@ internal class ListeningOverlayView(
         canvas.drawText(ellipsized, wingRight, baseline, labelPaint)
     }
 
-    private fun drawIndicator(canvas: Canvas, w: Float, cutout: CutoutBounds, pillBottom: Float) {
+    private fun drawIndicator(canvas: Canvas, pillRight: Float, cutout: CutoutBounds, pillBottom: Float) {
         val barCount = 4
-        val barWidth = dp(2.4f)
-        val barSpacing = dp(3.2f)
-        val left = cutout.right + dp(10f)
+        val barWidth = dp(2.2f)
+        val barSpacing = dp(2.8f)
+        val left = cutout.right + dp(8f)
+        val totalWidth = barCount * barWidth + (barCount - 1) * barSpacing
+        if (left + totalWidth > pillRight - dp(6f)) return
         val centerY = pillBottom / 2f
         val maxBar = pillBottom * 0.55f
         val minBar = dp(3f)
-        if (left + barCount * (barWidth + barSpacing) > w) return
 
         for (i in 0 until barCount) {
             val phaseOffset = i * 0.22f
@@ -239,7 +234,9 @@ internal class ListeningOverlayView(
 
     private companion object {
         const val TAG = "ListeningOverlayView"
-        const val FALLBACK_CUTOUT_WIDTH = 96f
+        const val FALLBACK_CUTOUT_WIDTH = 90f
         const val FALLBACK_CUTOUT_HEIGHT = 28f
+        // Width of each wing past the cutout — keeps the pill compact (~25-30% screen width).
+        const val WING_WIDTH_DP = 84f
     }
 }
