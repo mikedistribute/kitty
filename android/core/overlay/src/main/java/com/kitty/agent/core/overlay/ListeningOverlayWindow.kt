@@ -15,10 +15,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Aurora "Listening…" overlay shown while Kitty is capturing the user's spoken task.
+ * Dynamic-island-style overlay shown while Kitty is capturing the user's spoken task.
  *
  * Touch-transparent: the user can keep tapping through it to interact with what's underneath.
- * Anchored to the bottom half of the screen so it never blocks the status bar.
  */
 @Singleton
 class ListeningOverlayWindow @Inject constructor(

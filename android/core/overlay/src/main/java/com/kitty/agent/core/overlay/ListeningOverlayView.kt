@@ -4,11 +4,14 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextUtils
+import android.text.TextPaint
 import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
@@ -16,45 +19,58 @@ import android.view.animation.LinearInterpolator
 import kotlin.math.sin
 
 /**
- * Aurora-style listening overlay.
+ * Dynamic-island-style listening overlay.
  *
- * Renders soft pulsing gradient glows along the bottom and side edges of the screen,
- * plus a centered "Listening…" pill near the bottom. The view is touch-transparent —
- * the host window must also use FLAG_NOT_TOUCHABLE.
+ * Renders a compact, touch-transparent black capsule at the top of the screen with
+ * a live STT caption. The host window must also use FLAG_NOT_TOUCHABLE.
  */
 internal class ListeningOverlayView(
     context: Context,
     initialCaption: String = "Listening…",
 ) : View(context) {
 
-    private var captionText: String = initialCaption
+    private var captionText: String = initialCaption.ifBlank { "Listening…" }
+    private var phase: Float = 0f
 
-    fun setCaption(text: String) {
-        captionText = text
-        invalidate()
+    private val islandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(246, 3, 4, 7)
     }
-
-
-    private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(220, 30, 24, 38)
-    }
-    private val pillBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val islandHighlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = dp(1f)
-        color = Color.argb(80, 200, 180, 255)
+        strokeWidth = dp(0.8f)
+        color = Color.argb(42, 255, 255, 255)
     }
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(240, 255, 255, 255)
+    private val leadingWellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK
+    }
+    private val playPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(38, 232, 224)
+        style = Paint.Style.FILL
+    }
+    private val pulsePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(38, 232, 224)
+    }
+    private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(240, 238, 246, 246)
+        textSize = sp(14f)
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        textAlign = Paint.Align.LEFT
+        letterSpacing = 0f
+    }
+    private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(38, 232, 224)
         textSize = sp(15f)
-        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        textAlign = Paint.Align.CENTER
-        letterSpacing = 0.04f
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        textAlign = Paint.Align.RIGHT
+        letterSpacing = 0f
     }
-    private val pillRect = RectF()
+
+    private val islandRect = RectF()
+    private val leadingWellRect = RectF()
+    private val playPath = Path()
 
     private val pulse = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 1800L
+        duration = 1400L
         repeatCount = ValueAnimator.INFINITE
         interpolator = LinearInterpolator()
         addUpdateListener {
@@ -63,7 +79,10 @@ internal class ListeningOverlayView(
         }
     }
 
-    private var phase: Float = 0f
+    fun setCaption(text: String) {
+        captionText = text.ifBlank { "Listening…" }
+        invalidate()
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -77,111 +96,106 @@ internal class ListeningOverlayView(
 
     override fun onTouchEvent(event: MotionEvent?): Boolean = false
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        rebuildShaders(w, h)
-    }
-
-    private var bottomShader: Shader? = null
-    private var leftShader: Shader? = null
-    private var rightShader: Shader? = null
-
-    private fun rebuildShaders(w: Int, h: Int) {
-        if (w == 0 || h == 0) return
-
-        val pink = Color.argb(220, 255, 105, 200)
-        val violet = Color.argb(220, 170, 90, 255)
-        val transparent = Color.argb(0, 255, 105, 200)
-
-        bottomShader = LinearGradient(
-            0f, h.toFloat(), 0f, h * 0.55f,
-            intArrayOf(violet, pink, transparent),
-            floatArrayOf(0f, 0.45f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        leftShader = LinearGradient(
-            0f, h.toFloat(), w * 0.18f, h * 0.45f,
-            intArrayOf(pink, transparent),
-            floatArrayOf(0f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        rightShader = LinearGradient(
-            w.toFloat(), h.toFloat(), w * 0.82f, h * 0.45f,
-            intArrayOf(violet, transparent),
-            floatArrayOf(0f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-    }
-
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val w = width.toFloat()
-        val h = height.toFloat()
-        if (w == 0f || h == 0f) return
-
-        val breath = 0.55f + 0.45f * sin(phase * 2 * Math.PI).toFloat() * 0.5f + 0.225f
-        val lateralBreath = 0.4f + 0.6f * sin((phase + 0.33f) * 2 * Math.PI).toFloat() * 0.5f + 0.3f
-
-        // Bottom aurora glow.
-        bottomShader?.let { shader ->
-            edgePaint.shader = shader
-            edgePaint.alpha = (255 * breath).toInt().coerceIn(40, 255)
-            canvas.drawRect(0f, h * 0.5f, w, h, edgePaint)
-        }
-
-        // Left streak.
-        leftShader?.let { shader ->
-            edgePaint.shader = shader
-            edgePaint.alpha = (200 * lateralBreath).toInt().coerceIn(30, 220)
-            canvas.drawRect(0f, h * 0.4f, w * 0.35f, h, edgePaint)
-        }
-
-        // Right streak.
-        rightShader?.let { shader ->
-            edgePaint.shader = shader
-            edgePaint.alpha = (200 * lateralBreath).toInt().coerceIn(30, 220)
-            canvas.drawRect(w * 0.65f, h * 0.4f, w, h, edgePaint)
-        }
-
-        edgePaint.shader = null
-        drawPill(canvas, w, h)
+        if (w == 0f) return
+        drawIsland(canvas, w)
     }
 
-    private fun drawPill(canvas: Canvas, w: Float, h: Float) {
-        val maxPillWidth = w - dp(40f)
-        val maxTextWidth = maxPillWidth - dp(40f)
-        val display = ellipsize(captionText, maxTextWidth)
-        val pillWidth = (textPaint.measureText(display) + dp(40f)).coerceAtMost(maxPillWidth)
-        val pillHeight = dp(38f)
-        val cx = w / 2f
-        val cy = h - dp(120f)
+    private fun drawIsland(canvas: Canvas, screenWidth: Float) {
+        val margin = dp(16f)
+        val minIslandWidth = dp(126f)
+        val maxIslandWidth = (screenWidth - margin * 2f).coerceAtLeast(minIslandWidth)
+        val reservedWidth = dp(82f)
+        val maxTextWidth = maxIslandWidth - reservedWidth
+        val singleLineTextWidth = textPaint.measureText(captionText)
+        val wrapsText = singleLineTextWidth > maxTextWidth
+        val desiredWidth = singleLineTextWidth + reservedWidth
+        val islandWidth = desiredWidth.coerceIn(minIslandWidth, maxIslandWidth)
+        val textWidth = (islandWidth - reservedWidth).coerceAtLeast(dp(32f)).toInt()
+        val textLayout = wrappedTextLayout(captionText, textWidth)
+        val islandHeight = if (wrapsText) {
+            (textLayout.height + dp(18f)).coerceAtLeast(dp(54f))
+        } else {
+            dp(38f)
+        }
+        val cx = screenWidth / 2f
+        val cy = statusBarInset() + islandHeight / 2f + dp(2f)
 
-        pillRect.set(
-            cx - pillWidth / 2f,
-            cy - pillHeight / 2f,
-            cx + pillWidth / 2f,
-            cy + pillHeight / 2f,
+        islandRect.set(
+            cx - islandWidth / 2f,
+            cy - islandHeight / 2f,
+            cx + islandWidth / 2f,
+            cy + islandHeight / 2f,
         )
-        val radius = pillHeight / 2f
-        canvas.drawRoundRect(pillRect, radius, radius, pillPaint)
-        canvas.drawRoundRect(pillRect, radius, radius, pillBorderPaint)
+        val radius = islandHeight / 2f
+        canvas.drawRoundRect(islandRect, radius, radius, islandPaint)
+        canvas.drawRoundRect(islandRect, radius, radius, islandHighlightPaint)
 
-        val baseline = cy - (textPaint.descent() + textPaint.ascent()) / 2f
-        canvas.drawText(display, cx, baseline, textPaint)
+        val wellSize = dp(28f)
+        leadingWellRect.set(
+            islandRect.left + dp(7f),
+            cy - wellSize / 2f,
+            islandRect.left + dp(7f) + wellSize,
+            cy + wellSize / 2f,
+        )
+        canvas.drawRoundRect(leadingWellRect, wellSize / 2f, wellSize / 2f, leadingWellPaint)
+        drawPlayGlyph(canvas, leadingWellRect.centerX(), cy)
+        drawPulse(canvas, islandRect.left + dp(46f), cy)
+
+        val textLeft = islandRect.left + dp(58f)
+        val textTop = if (wrapsText) {
+            cy - textLayout.height / 2f
+        } else {
+            cy - textLayout.height / 2f
+        }
+        canvas.save()
+        canvas.translate(textLeft, textTop)
+        textLayout.draw(canvas)
+        canvas.restore()
+
+        if (isListeningCaption(captionText)) {
+            val baseline = cy - (hintPaint.descent() + hintPaint.ascent()) / 2f
+            canvas.drawText("1", islandRect.right - dp(14f), baseline, hintPaint)
+        }
     }
 
-    private fun ellipsize(text: String, maxWidth: Float): String {
-        if (textPaint.measureText(text) <= maxWidth) return text
-        val ellipsis = "…"
-        val ellipsisWidth = textPaint.measureText(ellipsis)
-        var lo = 0
-        var hi = text.length
-        while (lo < hi) {
-            val mid = (lo + hi + 1) / 2
-            val candidate = text.substring(0, mid)
-            if (textPaint.measureText(candidate) + ellipsisWidth <= maxWidth) lo = mid else hi = mid - 1
-        }
-        return text.substring(0, lo).trimEnd() + ellipsis
+    private fun drawPlayGlyph(canvas: Canvas, cx: Float, cy: Float) {
+        playPath.reset()
+        playPath.moveTo(cx - dp(3f), cy - dp(6f))
+        playPath.lineTo(cx - dp(3f), cy + dp(6f))
+        playPath.lineTo(cx + dp(7f), cy)
+        playPath.close()
+        canvas.drawPath(playPath, playPaint)
+    }
+
+    private fun drawPulse(canvas: Canvas, cx: Float, cy: Float) {
+        val breath = 0.5f + 0.5f * sin(phase * 2 * Math.PI).toFloat()
+        pulsePaint.alpha = (125 + 90 * breath).toInt().coerceIn(80, 230)
+        canvas.drawCircle(cx, cy, dp(3.5f + breath * 1.5f), pulsePaint)
+        pulsePaint.alpha = (35 + 35 * breath).toInt().coerceIn(20, 85)
+        canvas.drawCircle(cx, cy, dp(9f + breath * 3f), pulsePaint)
+        pulsePaint.alpha = 255
+    }
+
+    private fun wrappedTextLayout(text: String, width: Int): StaticLayout =
+        StaticLayout.Builder
+            .obtain(text, 0, text.length, textPaint, width)
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setIncludePad(false)
+            .setLineSpacing(dp(1f), 1f)
+            .setMaxLines(MAX_TRANSCRIPT_LINES)
+            .setEllipsize(TextUtils.TruncateAt.END)
+            .build()
+
+    private fun isListeningCaption(text: String): Boolean =
+        text.equals("Listening…", ignoreCase = true) || text.equals("Listening...", ignoreCase = true)
+
+    private fun statusBarInset(): Float {
+        val insets = rootWindowInsets ?: return dp(8f)
+        @Suppress("DEPRECATION")
+        return insets.systemWindowInsetTop.toFloat().coerceAtLeast(dp(8f))
     }
 
     private fun dp(value: Float): Float =
@@ -189,4 +203,8 @@ internal class ListeningOverlayView(
 
     private fun sp(value: Float): Float =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, resources.displayMetrics)
+
+    private companion object {
+        const val MAX_TRANSCRIPT_LINES = 3
+    }
 }
