@@ -12,7 +12,6 @@ import com.kitty.agent.core.model.PhoneTask
 import com.kitty.agent.core.model.PhoneTaskResult
 import com.kitty.agent.core.model.PhoneTaskStatus
 import android.util.Log
-import android.view.Display
 import com.kitty.agent.core.network.ClaudeProxyClient
 import javax.inject.Inject
 
@@ -20,16 +19,12 @@ class AgentRuntime @Inject constructor(
     private val accessibilityGateway: AccessibilityGateway,
     private val claudeProxyClient: ClaudeProxyClient,
     private val backgroundActionExecutor: BackgroundActionExecutor,
-    private val sessionStaging: SessionStaging,
     private val analytics: Analytics,
 ) {
-    private fun activeDisplayId(): Int =
-        sessionStaging.virtualDisplayId() ?: Display.DEFAULT_DISPLAY
-
     suspend fun plan(task: String): AgentRunResult {
         analytics.track("agent_task_started", mapOf("entrypoint" to "manual"))
 
-        val snapshot = accessibilityGateway.snapshot(activeDisplayId())
+        val snapshot = accessibilityGateway.snapshot()
         val response = claudeProxyClient.complete(
             ClaudeCompletionRequest(
                 system = SYSTEM_PROMPT,
@@ -133,9 +128,8 @@ class AgentRuntime @Inject constructor(
         task: String,
         actionResults: List<ActionResult>,
     ): AgentRunResult {
-        val displayId = activeDisplayId()
-        val snapshot = accessibilityGateway.snapshot(displayId)
-        Log.d(TAG, "Snapshot displayId=$displayId package=${snapshot.packageName} activity=${snapshot.activityName} elements=${snapshot.elements.size}")
+        val snapshot = accessibilityGateway.snapshot()
+        Log.d(TAG, "Snapshot package=${snapshot.packageName} activity=${snapshot.activityName} elements=${snapshot.elements.size}")
         val screenText = snapshot.formattedHierarchy.ifBlank {
             "The screen is empty or has no interactive elements."
         }

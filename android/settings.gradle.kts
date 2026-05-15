@@ -26,6 +26,5 @@ include(
     ":core:model",
     ":core:network",
     ":core:overlay",
-    ":core:virtualdisplay",
     ":core:voice",
 )

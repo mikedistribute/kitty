@@ -27,8 +27,6 @@ dependencies {
     implementation(project(":core:analytics"))
     implementation(project(":core:model"))
     implementation(project(":core:network"))
-    implementation(project(":core:overlay"))
-    implementation(project(":core:virtualdisplay"))
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
 }

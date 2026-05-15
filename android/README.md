@@ -5,9 +5,8 @@ The Android codebase is its own Kotlin-first implementation for phone control, v
 and background task execution.
 
 See:
-- [`../ARCHITECTURE.md`](../ARCHITECTURE.md) — module map, sequence diagrams, tier router, component graph.
+- [`../ARCHITECTURE.md`](../ARCHITECTURE.md) — module map, sequence diagrams, component graph.
 - [`../RUN_ON_ANDROID.md`](../RUN_ON_ANDROID.md) — end-to-end setup to install on a device.
-- [`../TODO_MULTI_AGENT.md`](../TODO_MULTI_AGENT.md) — deferred multi-agent design notes.
 
 Kitty starts as a Kotlin-first Android app for phone action through Android Accessibility.
 
@@ -26,7 +25,9 @@ The first architecture decision is intentionally boring in the right places: And
 │       ├── common              # Dispatchers and shared platform utilities
 │       ├── data                # Room/DataStore persistence boundary
 │       ├── model               # Kotlin serializable domain models
-│       └── network             # Cloudflare proxy client for Claude
+│       ├── network             # Cloudflare proxy client for Claude
+│       ├── overlay             # Listening + touch-visualization overlays
+│       └── voice               # Wake word + speech-to-text
 └── worker/                     # Cloudflare Worker proxy for Claude
 ```
 

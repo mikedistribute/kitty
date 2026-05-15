@@ -6,36 +6,22 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.util.Log
-import android.view.Display
 import com.kitty.agent.core.accessibility.AccessibilityGateway
 import com.kitty.agent.core.model.ActionExecutionChannel
 import com.kitty.agent.core.model.ActionResult
 import com.kitty.agent.core.model.AgentAction
 import com.kitty.agent.core.model.AgentActionType
-import com.kitty.agent.core.virtualdisplay.DisplayRoute
-import com.kitty.agent.core.virtualdisplay.DisplayRouter
-import com.kitty.agent.core.virtualdisplay.DisplayTier
-import com.kitty.agent.core.virtualdisplay.VirtualDisplayLauncher
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.delay
 import javax.inject.Inject
 
 /**
- * Tier router. For each [AgentAction] picks the highest available tier:
- *
- *   Tier 2 — virtual display: intent launches and accessibility gestures target the
- *            in-memory display so the user can keep using the phone.
- *   Tier 1 — invisible foreground: real default display, behind a black overlay, screen on.
- *   Tier 0 — default: real display, visible to the user.
- *
- * Auto-demotes from Tier 2 → Tier 1 → Tier 0 on failure (e.g. app refused to render on
- * the virtual display), with one retry per demotion.
+ * Routes each [AgentAction] either to an Android intent or to the accessibility gateway,
+ * targeting the default display.
  */
 class BackgroundActionExecutor @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val accessibilityGateway: AccessibilityGateway,
-    private val displayRouter: DisplayRouter,
-    private val virtualDisplayLauncher: VirtualDisplayLauncher,
 ) {
     suspend fun execute(action: AgentAction): ActionResult {
         return when (action.type) {
@@ -69,45 +55,19 @@ class BackgroundActionExecutor @Inject constructor(
     }
 
     private suspend fun executeAccessibility(action: AgentAction): ActionResult {
-        var route = displayRouter.route(packageName = null)
-        Log.d(TAG, "Accessibility ${action.type} starting on tier=${route.tier} displayId=${route.displayId}")
-        var attempt = 0
-        while (true) {
-            val displayId = route.displayId
-            val before = accessibilityGateway.signature(displayId)
-            val result = accessibilityGateway.perform(action, displayId)
-            if (result.success) {
-                if (action.type == AgentActionType.Back || action.type == AgentActionType.Home) {
-                    return result
-                }
-                delay(VERIFY_DELAY_MS)
-                val after = accessibilityGateway.signature(displayId)
-                return if (before != after) {
-                    result.copy(message = "${result.message} Screen changed.")
-                } else {
-                    result.copy(message = "${result.message} No screen change detected yet.")
-                }
-            }
-
-            val demoted = demote(route) ?: return result
-            Log.w(TAG, "Demoting accessibility action from ${route.tier} to ${demoted.tier}: ${result.message}")
-            route = demoted
-            attempt++
-            if (attempt >= MAX_DEMOTION_ATTEMPTS) return result
+        Log.d(TAG, "Accessibility ${action.type} starting on default display")
+        val before = accessibilityGateway.signature()
+        val result = accessibilityGateway.perform(action)
+        if (!result.success) return result
+        if (action.type == AgentActionType.Back || action.type == AgentActionType.Home) {
+            return result
         }
-    }
-
-    private fun demote(route: DisplayRoute): DisplayRoute? {
-        return when (route.tier) {
-            DisplayTier.Virtual -> DisplayRoute(
-                tier = DisplayTier.InvisibleForeground,
-                displayId = Display.DEFAULT_DISPLAY,
-            )
-            DisplayTier.InvisibleForeground -> DisplayRoute(
-                tier = DisplayTier.Default,
-                displayId = Display.DEFAULT_DISPLAY,
-            )
-            DisplayTier.Default -> null
+        delay(VERIFY_DELAY_MS)
+        val after = accessibilityGateway.signature()
+        return if (before != after) {
+            result.copy(message = "${result.message} Screen changed.")
+        } else {
+            result.copy(message = "${result.message} No screen change detected yet.")
         }
     }
 
@@ -133,11 +93,7 @@ class BackgroundActionExecutor @Inject constructor(
             )
 
         Log.i(TAG, "Resolved \"$query\" -> ${resolved.label} (${resolved.packageName}); launching.")
-        return launchIntent(
-            launchIntent,
-            "Opened app ${resolved.label}.",
-            packageName = resolved.packageName,
-        )
+        return launchIntent(launchIntent, "Opened app ${resolved.label}.")
     }
 
     private data class ResolvedApp(val packageName: String, val label: String)
@@ -151,7 +107,6 @@ class BackgroundActionExecutor @Inject constructor(
         val pm = context.packageManager
         val trimmed = query.trim()
 
-        // Path 1: looks like a package and the system can launch it.
         if (trimmed.contains('.')) {
             val direct = pm.getLaunchIntentForPackage(trimmed)
             if (direct != null) {
@@ -162,7 +117,6 @@ class BackgroundActionExecutor @Inject constructor(
             }
         }
 
-        // Path 2: enumerate installed apps and match by label.
         val installed = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0L))
@@ -174,17 +128,14 @@ class BackgroundActionExecutor @Inject constructor(
 
         Log.d(TAG, "resolvePackage: scanning ${installed.size} installed apps for \"$trimmed\".")
 
-        // Exact label match first.
         installed.firstOrNull { info ->
             pm.getApplicationLabel(info).toString().equals(trimmed, ignoreCase = true)
         }?.let { return ResolvedApp(it.packageName, pm.getApplicationLabel(it).toString()) }
 
-        // Partial label match.
         installed.firstOrNull { info ->
             pm.getApplicationLabel(info).toString().contains(trimmed, ignoreCase = true)
         }?.let { return ResolvedApp(it.packageName, pm.getApplicationLabel(it).toString()) }
 
-        // Last resort: if the query looks like a partial package, prefix-match.
         installed.firstOrNull { info ->
             info.packageName.contains(trimmed, ignoreCase = true)
         }?.let { return ResolvedApp(it.packageName, pm.getApplicationLabel(it).toString()) }
@@ -203,7 +154,6 @@ class BackgroundActionExecutor @Inject constructor(
         return launchIntent(
             Intent(Intent.ACTION_VIEW, Uri.parse(normalizedUrl)),
             "Opened URL $normalizedUrl.",
-            packageName = null,
         )
     }
 
@@ -217,7 +167,6 @@ class BackgroundActionExecutor @Inject constructor(
         return launchIntent(
             Intent.createChooser(intent, "Share with"),
             "Opened Android share sheet.",
-            packageName = null,
         )
     }
 
@@ -227,7 +176,6 @@ class BackgroundActionExecutor @Inject constructor(
         return launchIntent(
             Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phoneNumber")),
             "Opened dialer for $phoneNumber.",
-            packageName = null,
         )
     }
 
@@ -239,36 +187,16 @@ class BackgroundActionExecutor @Inject constructor(
             putExtra(Intent.EXTRA_SUBJECT, action.subject.orEmpty())
             putExtra(Intent.EXTRA_TEXT, action.text.orEmpty())
         }
-        return launchIntent(intent, "Opened email composer for $emailAddress.", packageName = null)
+        return launchIntent(intent, "Opened email composer for $emailAddress.")
     }
 
-    private fun launchIntent(
-        intent: Intent,
-        successMessage: String,
-        packageName: String?,
-    ): ActionResult {
-        val route = displayRouter.route(packageName)
-        Log.d(TAG, "Intent route: tier=${route.tier} displayId=${route.displayId} pkg=$packageName action=${intent.action}")
-
-        if (route.tier == DisplayTier.Virtual) {
-            val launched = virtualDisplayLauncher.launchOnVirtualDisplay(intent)
-            if (launched) {
-                Log.i(TAG, "Intent launched on virtual display.")
-                return ActionResult(
-                    success = true,
-                    message = "$successMessage (headless display).",
-                    channel = ActionExecutionChannel.AndroidIntent,
-                )
-            }
-            Log.w(TAG, "Virtual display intent launch failed; demoting to default display.")
-        }
-
+    private fun launchIntent(intent: Intent, successMessage: String): ActionResult {
         return runCatching {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
         }.fold(
             onSuccess = {
-                Log.i(TAG, "Intent launched on default display.")
+                Log.i(TAG, "Intent launched: action=${intent.action}")
                 ActionResult(
                     success = true,
                     message = successMessage,
@@ -298,6 +226,5 @@ class BackgroundActionExecutor @Inject constructor(
         const val TAG = "Kitty.Executor"
         const val WAIT_DELAY_MS = 1_000L
         const val VERIFY_DELAY_MS = 500L
-        const val MAX_DEMOTION_ATTEMPTS = 2
     }
 }

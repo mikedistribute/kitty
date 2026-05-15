@@ -66,7 +66,6 @@ import com.kitty.agent.core.accessibility.KittyAccessibilityService
 import com.kitty.agent.core.model.PhoneTaskSource
 import com.kitty.agent.service.AgentForegroundService
 import com.kitty.agent.service.WakeWordForegroundService
-import com.kitty.agent.stage.ProjectionRequestActivity
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 
@@ -110,7 +109,6 @@ class MainActivity : ComponentActivity() {
                     onAccessibilityClicked = ::openAccessibilitySettings,
                     onBatteryClicked = ::openBatterySettings,
                     onOverlayClicked = ::openOverlaySettings,
-                    onHeadlessClicked = ::requestHeadlessDisplay,
                 )
             }
         }
@@ -246,11 +244,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestHeadlessDisplay() {
-        ProjectionRequestActivity.launch(this)
-        viewModel.setMessage("Approve the screen capture prompt to enable headless mode.")
-    }
-
     private fun requiredWakeWordPermissions(): List<String> {
         return buildList {
             add(Manifest.permission.RECORD_AUDIO)
@@ -276,7 +269,6 @@ private fun MainScreen(
     onAccessibilityClicked: () -> Unit,
     onBatteryClicked: () -> Unit,
     onOverlayClicked: () -> Unit,
-    onHeadlessClicked: () -> Unit,
 ) {
     var showSettings by remember { mutableStateOf(false) }
 
@@ -341,7 +333,6 @@ private fun MainScreen(
                             onAccessibilityClicked = onAccessibilityClicked,
                             onBatteryClicked = onBatteryClicked,
                             onOverlayClicked = onOverlayClicked,
-                            onHeadlessClicked = onHeadlessClicked,
                         )
                     }
                 }
@@ -686,7 +677,6 @@ private fun SettingsButtons(
     onAccessibilityClicked: () -> Unit,
     onBatteryClicked: () -> Unit,
     onOverlayClicked: () -> Unit,
-    onHeadlessClicked: () -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -732,9 +722,6 @@ private fun SettingsButtons(
         }
         OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = onOverlayClicked) {
             Text("Allow overlay")
-        }
-        OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = onHeadlessClicked) {
-            Text("Enable headless display")
         }
     }
 }

@@ -34,10 +34,6 @@ import javax.inject.Inject
 
 @AndroidEntryPoint
 class AgentForegroundService : Service() {
-    // Headless tier (Tier 1 invisible overlay + Tier 2 virtual display) is paused while
-    // we get the accessibility + intent loop solid. The headless modules and
-    // services are still in the codebase — see TODO_MULTI_AGENT.md to flip back on.
-
     @Inject lateinit var agentRuntime: AgentRuntime
     @Inject lateinit var analytics: Analytics
     @Inject lateinit var listeningOverlay: ListeningOverlayWindow
@@ -107,7 +103,7 @@ class AgentForegroundService : Service() {
 
                 val initialCaption = task.instruction.take(OVERLAY_CAPTION_MAX)
                 listeningOverlay.show(initialCaption)
-                Log.i(TAG, "Running task on default display (headless tier paused).")
+                Log.i(TAG, "Running task on default display.")
 
                 val result = runCatching {
                     agentRuntime.execute(task) { assistantText ->
