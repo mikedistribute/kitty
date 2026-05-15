@@ -112,6 +112,7 @@ class WakeWordForegroundService : Service() {
 
         scope.launch {
             val command = try {
+                wakeWordDetector.stopAndJoin()
                 speechCommandRecognizer.listenOnce { partial ->
                     listeningOverlay.update(partial)
                 }.trim()

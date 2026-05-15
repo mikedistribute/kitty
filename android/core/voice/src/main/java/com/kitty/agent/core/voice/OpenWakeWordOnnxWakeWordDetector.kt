@@ -112,6 +112,15 @@ class OpenWakeWordOnnxWakeWordDetector @Inject constructor(
         }
     }
 
+    override suspend fun stopAndJoin() {
+        val currentJob = job
+        if (!running.getAndSet(false) && currentJob == null) return
+        val currentProcessor = audioProcessor
+        val currentRunner = modelRunner
+        currentJob?.cancelAndJoin()
+        closeResources(processor = currentProcessor, runner = currentRunner, stoppedJob = currentJob)
+    }
+
     private fun canEmitDetection(): Boolean {
         return SystemClock.elapsedRealtime() - lastDetectionAtMs >= config.debounceMs
     }
