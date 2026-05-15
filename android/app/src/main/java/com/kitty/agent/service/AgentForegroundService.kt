@@ -20,6 +20,7 @@ import com.kitty.agent.core.analytics.Analytics
 import com.kitty.agent.core.model.PhoneTask
 import com.kitty.agent.core.model.PhoneTaskSource
 import com.kitty.agent.core.model.PhoneTaskStatus
+import com.kitty.agent.core.overlay.IslandState
 import com.kitty.agent.core.overlay.ListeningOverlayWindow
 import com.kitty.agent.core.voice.TextToSpeechClient
 import dagger.hilt.android.AndroidEntryPoint
@@ -105,17 +106,19 @@ class AgentForegroundService : Service() {
                     notification("Kitty is working", task.instruction.take(240)),
                 )
 
-                val initialCaption = task.instruction.take(OVERLAY_CAPTION_MAX)
-                listeningOverlay.show(initialCaption)
+                listeningOverlay.show(IslandState.Thinking)
                 Log.i(TAG, "Running task on default display.")
 
                 var firstSpoken: String? = null
                 val result = runCatching {
                     agentRuntime.execute(task) { assistantText ->
-                        listeningOverlay.update(assistantText.take(OVERLAY_CAPTION_MAX))
                         if (firstSpoken == null && assistantText.isNotBlank()) {
                             firstSpoken = assistantText
-                            scope.launch { speakSafely(assistantText) }
+                            listeningOverlay.setState(IslandState.Speaking)
+                            scope.launch {
+                                speakSafely(assistantText)
+                                listeningOverlay.setState(IslandState.Thinking)
+                            }
                         }
                     }
                 }
@@ -125,8 +128,6 @@ class AgentForegroundService : Service() {
                     val r = result.getOrNull()
                     Log.i(TAG, "Task ${task.id} finished status=${r?.status} steps=${r?.stepsTaken} actions=${r?.actionResults?.size}")
                 }
-
-                listeningOverlay.hide()
 
                 val notificationText = result.fold(
                     onSuccess = { taskResult ->
@@ -143,8 +144,10 @@ class AgentForegroundService : Service() {
                 )
 
                 if (notificationText.isNotBlank() && notificationText != firstSpoken) {
+                    listeningOverlay.setState(IslandState.Speaking)
                     speakSafely(notificationText)
                 }
+                listeningOverlay.hide()
             }
 
             stopSelf()
@@ -223,7 +226,6 @@ class AgentForegroundService : Service() {
         private const val EXTRA_TASK_ID = "com.kitty.agent.extra.TASK_ID"
         private const val EXTRA_SOURCE = "com.kitty.agent.extra.SOURCE"
         private const val TAG = "Kitty.AgentService"
-        private const val OVERLAY_CAPTION_MAX = 80
         private const val DEFAULT_WAKE_TASK =
             "The wake word was detected. Inspect the current visible screen and prepare to help the user control the phone."
 

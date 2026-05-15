@@ -17,6 +17,7 @@ import com.kitty.agent.R
 import com.kitty.agent.core.analytics.Analytics
 import com.kitty.agent.core.data.WakeWordSettingsRepository
 import com.kitty.agent.core.model.PhoneTaskSource
+import com.kitty.agent.core.overlay.IslandState
 import com.kitty.agent.core.overlay.ListeningOverlayWindow
 import com.kitty.agent.core.voice.SpeechCommandRecognizer
 import com.kitty.agent.core.voice.WakeWordDetector
@@ -104,7 +105,7 @@ class WakeWordForegroundService : Service() {
         isCapturingCommand = true
         analytics.track("wake_word_detected")
         wakeWordDetector.stop()
-        listeningOverlay.show("Listening…")
+        listeningOverlay.show(IslandState.Listening)
         notificationManager.notify(
             NOTIFICATION_ID,
             notification("Kitty is listening", "Say the task you want Kitty to do."),
