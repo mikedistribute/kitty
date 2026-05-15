@@ -21,6 +21,7 @@ import com.kitty.agent.core.model.PhoneTask
 import com.kitty.agent.core.model.PhoneTaskSource
 import com.kitty.agent.core.model.PhoneTaskStatus
 import com.kitty.agent.core.overlay.ListeningOverlayWindow
+import com.kitty.agent.core.voice.TextToSpeechClient
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +38,7 @@ class AgentForegroundService : Service() {
     @Inject lateinit var agentRuntime: AgentRuntime
     @Inject lateinit var analytics: Analytics
     @Inject lateinit var listeningOverlay: ListeningOverlayWindow
+    @Inject lateinit var textToSpeech: TextToSpeechClient
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val taskQueue = ConcurrentLinkedQueue<PhoneTask>()
@@ -56,6 +58,7 @@ class AgentForegroundService : Service() {
                 Log.i(TAG, "ACTION_STOP received; clearing queue.")
                 taskQueue.clear()
                 listeningOverlay.hide()
+                textToSpeech.stop()
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -84,6 +87,7 @@ class AgentForegroundService : Service() {
     override fun onDestroy() {
         scope.cancel()
         listeningOverlay.hide()
+        textToSpeech.stop()
         super.onDestroy()
     }
 
@@ -105,9 +109,14 @@ class AgentForegroundService : Service() {
                 listeningOverlay.show(initialCaption)
                 Log.i(TAG, "Running task on default display.")
 
+                var firstSpoken: String? = null
                 val result = runCatching {
                     agentRuntime.execute(task) { assistantText ->
                         listeningOverlay.update(assistantText.take(OVERLAY_CAPTION_MAX))
+                        if (firstSpoken == null && assistantText.isNotBlank()) {
+                            firstSpoken = assistantText
+                            scope.launch { speakSafely(assistantText) }
+                        }
                     }
                 }
                 if (result.isFailure) {
@@ -132,10 +141,19 @@ class AgentForegroundService : Service() {
                     NOTIFICATION_ID,
                     notification("Kitty task finished", notificationText.take(240)),
                 )
+
+                if (notificationText.isNotBlank() && notificationText != firstSpoken) {
+                    speakSafely(notificationText)
+                }
             }
 
             stopSelf()
         }
+    }
+
+    private suspend fun speakSafely(text: String) {
+        runCatching { textToSpeech.speak(text) }
+            .onFailure { Log.w(TAG, "TTS speak failed", it) }
     }
 
     private fun buildResultText(status: PhoneTaskStatus, assistantText: String): String {

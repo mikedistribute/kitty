@@ -8,6 +8,9 @@
 interface Env {
   ANTHROPIC_API_KEY: string;
   ASSEMBLYAI_API_KEY?: string;
+  ELEVENLABS_API_KEY?: string;
+  ELEVENLABS_VOICE_ID?: string;
+  ELEVENLABS_MODEL_ID?: string;
   ANTHROPIC_VERSION?: string;
   DEFAULT_CLAUDE_MODEL?: string;
 }
@@ -99,6 +102,9 @@ export default {
       if (url.pathname === "/v1/stt/assemblyai/token") {
         return await handleAssemblyAITemporaryToken(env);
       }
+      if (url.pathname === "/v1/tts/elevenlabs") {
+        return await handleElevenLabsTts(request, env);
+      }
     } catch (error) {
       console.error(`[${url.pathname}]`, error);
       return json({ error: "Worker request failed" }, 500);
@@ -140,6 +146,70 @@ async function handleAssemblyAITemporaryToken(env: Env): Promise<Response> {
   }
 
   return json({ token: body.token, expiresInSeconds: body.expires_in_seconds ?? 60 });
+}
+
+interface KittyTtsRequest {
+  text: string;
+  voiceId?: string;
+  modelId?: string;
+  stability?: number;
+  similarityBoost?: number;
+}
+
+async function handleElevenLabsTts(request: Request, env: Env): Promise<Response> {
+  if (!env.ELEVENLABS_API_KEY) {
+    return json({ error: "ELEVENLABS_API_KEY is not configured" }, 500);
+  }
+
+  const body = await readJson<KittyTtsRequest>(request);
+  const text = typeof body.text === "string" ? body.text.trim() : "";
+  if (text.length === 0) {
+    return json({ error: "Request body requires a non-empty text field." }, 400);
+  }
+
+  const voiceId = body.voiceId || env.ELEVENLABS_VOICE_ID;
+  if (!voiceId) {
+    return json({ error: "voiceId or ELEVENLABS_VOICE_ID must be set" }, 500);
+  }
+
+  const elevenResponse = await fetch(
+    `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`,
+    {
+      method: "POST",
+      headers: {
+        "xi-api-key": env.ELEVENLABS_API_KEY,
+        "content-type": "application/json",
+        accept: "audio/mpeg",
+      },
+      body: JSON.stringify({
+        text,
+        model_id: body.modelId || env.ELEVENLABS_MODEL_ID || "eleven_flash_v2_5",
+        voice_settings: {
+          stability: body.stability ?? 0.5,
+          similarity_boost: body.similarityBoost ?? 0.75,
+        },
+      }),
+    },
+  );
+
+  if (!elevenResponse.ok) {
+    const errorText = await elevenResponse.text();
+    console.error(`ElevenLabs error ${elevenResponse.status}: ${errorText.slice(0, 1000)}`);
+    return json(
+      { error: "ElevenLabs request failed", status: elevenResponse.status },
+      elevenResponse.status,
+    );
+  }
+
+  return withCors(
+    new Response(elevenResponse.body, {
+      status: 200,
+      headers: {
+        "content-type": elevenResponse.headers.get("content-type") || "audio/mpeg",
+        "cache-control": "no-cache",
+      },
+    }),
+  );
 }
 
 async function handleKittyClaudeMessages(

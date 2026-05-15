@@ -5,3 +5,7 @@ compatibility_date = "2026-04-24"
 [vars]
 ANTHROPIC_VERSION = "2023-06-01"
 DEFAULT_CLAUDE_MODEL = "claude-sonnet-4-5-20250929"
+ELEVENLABS_MODEL_ID = "eleven_flash_v2_5"
+# Set ELEVENLABS_VOICE_ID here (it's not secret) or per-request from the app.
+# ELEVENLABS_VOICE_ID = "your-voice-id"
+# Set ELEVENLABS_API_KEY as a secret: npx wrangler secret put ELEVENLABS_API_KEY

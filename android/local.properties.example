@@ -6,3 +6,9 @@ sdk.dir=/path/to/android/sdk
 KITTY_CLAUDE_PROXY_BASE_URL=https://kitty-agent.example.workers.dev
 KITTY_POSTHOG_API_KEY=phc_replace_me
 KITTY_POSTHOG_HOST=https://us.i.posthog.com
+
+# ElevenLabs voice for Kitty's spoken responses (proxied through the worker).
+# Pick a voice from https://elevenlabs.io/app/voice-library and paste its ID here.
+# Leave blank to rely on ELEVENLABS_VOICE_ID set in wrangler.toml / worker secrets.
+KITTY_ELEVENLABS_VOICE_ID=
+KITTY_ELEVENLABS_MODEL_ID=eleven_flash_v2_5

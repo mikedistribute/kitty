@@ -4,6 +4,7 @@ import com.kitty.agent.BuildConfig
 import com.kitty.agent.core.analytics.AnalyticsConfig
 import com.kitty.agent.core.network.ClaudeProxyConfig
 import com.kitty.agent.core.voice.SpeechToTextConfig
+import com.kitty.agent.core.voice.TextToSpeechConfig
 import com.kitty.agent.core.voice.WakeWordConfig
 import dagger.Module
 import dagger.Provides
@@ -48,6 +49,16 @@ object AppConfigModule {
     fun provideSpeechToTextConfig(): SpeechToTextConfig {
         return SpeechToTextConfig(
             kittyWorkerBaseUrl = BuildConfig.KITTY_CLAUDE_PROXY_BASE_URL,
+        )
+    }
+
+    @Provides
+    @Singleton
+    fun provideTextToSpeechConfig(): TextToSpeechConfig {
+        return TextToSpeechConfig(
+            kittyWorkerBaseUrl = BuildConfig.KITTY_CLAUDE_PROXY_BASE_URL,
+            voiceId = BuildConfig.KITTY_ELEVENLABS_VOICE_ID,
+            modelId = BuildConfig.KITTY_ELEVENLABS_MODEL_ID,
         )
     }
 }

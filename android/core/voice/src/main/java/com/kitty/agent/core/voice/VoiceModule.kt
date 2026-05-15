@@ -20,4 +20,10 @@ abstract class VoiceModule {
     abstract fun bindSpeechCommandRecognizer(
         recognizer: HybridSpeechCommandRecognizer,
     ): SpeechCommandRecognizer
+
+    @Binds
+    @Singleton
+    abstract fun bindTextToSpeechClient(
+        client: ElevenLabsTextToSpeechClient,
+    ): TextToSpeechClient
 }

@@ -45,6 +45,16 @@ android {
             "\"${localProperty("KITTY_POSTHOG_HOST", "https://us.i.posthog.com")}\"",
         )
         buildConfigField("String", "KITTY_OPENWAKEWORD_ASSET", "\"hi_kitty.onnx\"")
+        buildConfigField(
+            "String",
+            "KITTY_ELEVENLABS_VOICE_ID",
+            "\"${localProperty("KITTY_ELEVENLABS_VOICE_ID")}\"",
+        )
+        buildConfigField(
+            "String",
+            "KITTY_ELEVENLABS_MODEL_ID",
+            "\"${localProperty("KITTY_ELEVENLABS_MODEL_ID", "eleven_flash_v2_5")}\"",
+        )
     }
 
     buildTypes {
