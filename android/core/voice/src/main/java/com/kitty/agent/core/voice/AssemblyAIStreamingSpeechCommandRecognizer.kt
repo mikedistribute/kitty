@@ -104,7 +104,15 @@ class AssemblyAIStreamingSpeechCommandRecognizer @Inject constructor(
                 webSocketRef.set(webSocket)
                 onPartialResult("Listening...")
                 audioExecutor.execute {
-                    streamMicrophone(webSocket, recorderRef, completed)
+                    streamMicrophone(
+                        webSocket = webSocket,
+                        recorderRef = recorderRef,
+                        completed = completed,
+                        onAudioFailure = { message ->
+                            Log.w(TAG, message)
+                            complete(latestTranscript.get())
+                        },
+                    )
                 }
             }
 
@@ -196,13 +204,17 @@ class AssemblyAIStreamingSpeechCommandRecognizer @Inject constructor(
         webSocket: WebSocket,
         recorderRef: AtomicReference<AudioRecord?>,
         completed: AtomicBoolean,
+        onAudioFailure: (String) -> Unit,
     ) {
         val minBufferSize = AudioRecord.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
         )
-        if (minBufferSize == AudioRecord.ERROR || minBufferSize == AudioRecord.ERROR_BAD_VALUE) return
+        if (minBufferSize == AudioRecord.ERROR || minBufferSize == AudioRecord.ERROR_BAD_VALUE) {
+            onAudioFailure("AssemblyAI microphone min buffer size is invalid: $minBufferSize.")
+            return
+        }
 
         val recorder = AudioRecord(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
@@ -211,10 +223,21 @@ class AssemblyAIStreamingSpeechCommandRecognizer @Inject constructor(
             AudioFormat.ENCODING_PCM_16BIT,
             maxOf(minBufferSize, CHUNK_SAMPLES * BYTES_PER_SAMPLE * 2),
         )
+        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+            recorder.release()
+            onAudioFailure("AssemblyAI microphone AudioRecord failed to initialize.")
+            return
+        }
         recorderRef.set(recorder)
 
         runCatching { recorder.startRecording() }.getOrElse { error ->
-            Log.w(TAG, "AssemblyAI microphone recording failed to start: ${error.message}.", error)
+            onAudioFailure("AssemblyAI microphone recording failed to start: ${error.message}.")
+            return
+        }
+        if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+            recorder.release()
+            recorderRef.compareAndSet(recorder, null)
+            onAudioFailure("AssemblyAI microphone did not enter recording state.")
             return
         }
         Log.i(TAG, "AssemblyAI microphone streaming started minBufferSize=$minBufferSize.")
