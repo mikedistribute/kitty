@@ -80,13 +80,20 @@ new interface layer.
 ## Demos
 
 Seeing is believing. Kitty is easiest to understand in motion — watching it hear a wake word, look at
-the screen, and actually drive the phone to finish a task.
+the screen, and actually drive the phone to finish a task. Real-device walkthroughs below (wake word →
+plan → on-screen actions → spoken reply).
 
-<!-- Demo videos / GIFs go here. Drop them in below as they're recorded. -->
+> If a video doesn't play inline on your client, use the **▶ Watch** link under it.
 
-_Demo videos coming soon — I'm recording a batch of real-device walkthroughs so you can watch Kitty
-work end to end (wake word → plan → on-screen actions → spoken reply). Check back here, or watch them
-on [YouTube](https://www.youtube.com/@bmikdaam)._
+<video src="https://github.com/mikedistribute/kitty/raw/main/assets/0602.mp4" controls muted playsinline width="320"></video>
+
+[▶ Watch demo 1](https://github.com/mikedistribute/kitty/raw/main/assets/0602.mp4)
+
+<video src="https://github.com/mikedistribute/kitty/raw/main/assets/kitty_x_2.mp4" controls muted playsinline width="320"></video>
+
+[▶ Watch demo 2](https://github.com/mikedistribute/kitty/raw/main/assets/kitty_x_2.mp4)
+
+_More coming on [YouTube](https://www.youtube.com/@bmikdaam)._
 
 ## Why Kitty isn't on the Play Store
 
