@@ -14,12 +14,18 @@ data class AgentAction(
     val emailAddress: String? = null,
     val subject: String? = null,
     val amount: Int? = null,
+    /** Normalized 0–1000 tap coordinates for [AgentActionType.TapAt]. */
+    val x: Int? = null,
+    val y: Int? = null,
 )
 
 @Serializable
 enum class AgentActionType {
     @SerialName("tap")
     Tap,
+
+    @SerialName("tap_at")
+    TapAt,
 
     @SerialName("long_press")
     LongPress,

@@ -23,6 +23,7 @@ include(
     ":core:analytics",
     ":core:common",
     ":core:data",
+    ":core:device",
     ":core:model",
     ":core:network",
     ":core:overlay",

@@ -44,6 +44,7 @@ class BackgroundActionExecutor @Inject constructor(
                 channel = ActionExecutionChannel.Internal,
             )
             AgentActionType.Tap,
+            AgentActionType.TapAt,
             AgentActionType.LongPress,
             AgentActionType.TypeText,
             AgentActionType.ScrollUp,

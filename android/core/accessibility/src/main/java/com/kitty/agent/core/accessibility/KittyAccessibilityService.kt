@@ -2,6 +2,7 @@ package com.kitty.agent.core.accessibility
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
@@ -11,11 +12,15 @@ import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import androidx.annotation.RequiresApi
 import com.kitty.agent.core.model.ElementBounds
 import com.kitty.agent.core.model.ScreenElement
 import com.kitty.agent.core.model.ScreenSnapshot
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 
 class KittyAccessibilityService : AccessibilityService() {
@@ -99,6 +104,72 @@ class KittyAccessibilityService : AccessibilityService() {
         for (i in 0 until node.childCount) {
             node.getChild(i)?.let { appendSignature(it, builder) }
         }
+    }
+
+    /**
+     * Captures the current screen as a downscaled JPEG via the accessibility screenshot
+     * API (Android 11+). No MediaProjection consent dialog is needed — the bound
+     * accessibility permission already covers it. Returns null on older devices, when
+     * the system throttles back-to-back captures, or on any failure.
+     */
+    suspend fun captureScreenshot(): ByteArray? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+
+        val result = suspendCancellableCoroutine<ScreenshotResult?> { cont ->
+            runCatching {
+                takeScreenshot(
+                    Display.DEFAULT_DISPLAY,
+                    mainExecutor,
+                    object : TakeScreenshotCallback {
+                        override fun onSuccess(screenshot: ScreenshotResult) {
+                            if (cont.isActive) cont.resume(screenshot)
+                        }
+
+                        override fun onFailure(errorCode: Int) {
+                            Log.w(TAG, "takeScreenshot failed code=$errorCode")
+                            if (cont.isActive) cont.resume(null)
+                        }
+                    },
+                )
+            }.onFailure { error ->
+                Log.e(TAG, "takeScreenshot threw", error)
+                if (cont.isActive) cont.resume(null)
+            }
+        } ?: return null
+
+        return withContext(Dispatchers.Default) { encodeScreenshot(result) }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun encodeScreenshot(result: ScreenshotResult): ByteArray? {
+        val buffer = result.hardwareBuffer
+        return try {
+            val raw = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace) ?: return null
+            val software = raw.copy(Bitmap.Config.ARGB_8888, false)
+            raw.recycle()
+            if (software == null) return null
+            val scaled = downscale(software)
+            ByteArrayOutputStream().use { out ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, SCREENSHOT_JPEG_QUALITY, out)
+                scaled.recycle()
+                if (scaled !== software) software.recycle()
+                out.toByteArray()
+            }
+        } catch (error: Throwable) {
+            Log.e(TAG, "Screenshot encode failed", error)
+            null
+        } finally {
+            buffer.close()
+        }
+    }
+
+    private fun downscale(bitmap: Bitmap): Bitmap {
+        val longest = maxOf(bitmap.width, bitmap.height)
+        if (longest <= SCREENSHOT_MAX_EDGE_PX) return bitmap
+        val scale = SCREENSHOT_MAX_EDGE_PX.toFloat() / longest
+        val width = (bitmap.width * scale).toInt().coerceAtLeast(1)
+        val height = (bitmap.height * scale).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(bitmap, width, height, true)
     }
 
     /** Dispatch a physical tap at screen coordinates. Returns true if the gesture completed. */
@@ -292,6 +363,8 @@ class KittyAccessibilityService : AccessibilityService() {
         const val TAG = "Kitty.A11yService"
         const val SNAPSHOT_MAX_RETRIES = 5
         const val SNAPSHOT_RETRY_DELAY_MS = 800L
+        const val SCREENSHOT_MAX_EDGE_PX = 1280
+        const val SCREENSHOT_JPEG_QUALITY = 80
     }
 
     private fun AccessibilityNodeInfo.toScreenElement(id: Int): ScreenElement {

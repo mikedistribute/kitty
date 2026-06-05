@@ -7,6 +7,12 @@ KITTY_CLAUDE_PROXY_BASE_URL=https://kitty-agent.example.workers.dev
 KITTY_POSTHOG_API_KEY=phc_replace_me
 KITTY_POSTHOG_HOST=https://us.i.posthog.com
 
+# Realtime voice reasoning model. Change only this model name to try Grok after
+# setting XAI_API_KEY on the worker, e.g. KITTY_REALTIME_MODEL=grok-voice-latest.
+KITTY_REALTIME_ENABLED=true
+KITTY_REALTIME_MODEL=gpt-realtime-2
+KITTY_REALTIME_VOICE=
+
 # ElevenLabs voice for Kitty's spoken responses (proxied through the worker).
 # Pick a voice from https://elevenlabs.io/app/voice-library and paste its ID here.
 # Leave blank to rely on ELEVENLABS_VOICE_ID set in wrangler.toml / worker secrets.

@@ -35,10 +35,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -56,13 +58,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.kitty.agent.app.ui.KittyTheme
 import com.kitty.agent.core.accessibility.KittyAccessibilityService
+import com.kitty.agent.core.device.KittyNotificationListenerService
 import com.kitty.agent.core.model.PhoneTaskSource
 import com.kitty.agent.service.AgentForegroundService
 import com.kitty.agent.service.WakeWordForegroundService
@@ -103,12 +105,12 @@ class MainActivity : ComponentActivity() {
                     state = state,
                     onDraftChange = viewModel::onDraftChange,
                     onSendTask = ::sendTypedTask,
-                    onExampleTask = ::sendTask,
                     onPlanClicked = viewModel::createSmokePlan,
                     onAlwaysListeningChanged = ::setAlwaysListening,
                     onAccessibilityClicked = ::openAccessibilitySettings,
                     onBatteryClicked = ::openBatterySettings,
                     onOverlayClicked = ::openOverlaySettings,
+                    onNotificationsClicked = ::openNotificationAccessSettings,
                 )
             }
         }
@@ -124,6 +126,7 @@ class MainActivity : ComponentActivity() {
         viewModel.updatePrerequisites(
             accessibilityEnabled = isAccessibilityServiceEnabled(),
             overlayGranted = Settings.canDrawOverlays(this),
+            notificationAccessGranted = KittyNotificationListenerService.isAccessGranted(this),
         )
         viewModel.updateWakeWordPermissions(wakeWordPermissionsGranted)
         if (viewModel.state.value.alwaysListening && wakeWordPermissionsGranted) {
@@ -230,6 +233,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openNotificationAccessSettings() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }.onFailure {
+            viewModel.setMessage("Open Settings → Notification access and enable Kitty.")
+            runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        }
+    }
+
     private fun openOverlaySettings() {
         if (Settings.canDrawOverlays(this)) {
             viewModel.setMessage("Overlay permission already granted.")
@@ -263,12 +275,12 @@ private fun MainScreen(
     state: MainUiState,
     onDraftChange: (String) -> Unit,
     onSendTask: () -> Unit,
-    onExampleTask: (String) -> Unit,
     onPlanClicked: () -> Unit,
     onAlwaysListeningChanged: (Boolean) -> Unit,
     onAccessibilityClicked: () -> Unit,
     onBatteryClicked: () -> Unit,
     onOverlayClicked: () -> Unit,
+    onNotificationsClicked: () -> Unit,
 ) {
     var showSettings by remember { mutableStateOf(false) }
 
@@ -276,73 +288,79 @@ private fun MainScreen(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xFF061011),
+                            Color(0xFF050707),
+                            Color(0xFF0A0905),
+                        ),
+                    ),
+                ),
         ) {
-            TopChrome(
-                state = state,
-                onLogoClicked = { onAlwaysListeningChanged(!state.alwaysListening) },
-                onSettingsClicked = { showSettings = !showSettings },
-            )
-
-            PrerequisiteBanner(
-                accessibilityEnabled = state.accessibilityEnabled,
-                overlayGranted = state.overlayGranted,
-                onAccessibilityClicked = onAccessibilityClicked,
-                onOverlayClicked = onOverlayClicked,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-            )
-
-            LazyColumn(
+            Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                contentPadding = PaddingValues(top = 18.dp, bottom = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding(),
             ) {
-                item {
-                    Spacer(modifier = Modifier.height(120.dp))
+                TopChrome(
+                    state = state,
+                    onLogoClicked = { onAlwaysListeningChanged(!state.alwaysListening) },
+                    onSettingsClicked = { showSettings = !showSettings },
+                )
+
+                PrerequisiteBanner(
+                    accessibilityEnabled = state.accessibilityEnabled,
+                    overlayGranted = state.overlayGranted,
+                    notificationAccessGranted = state.notificationAccessGranted,
+                    onAccessibilityClicked = onAccessibilityClicked,
+                    onOverlayClicked = onOverlayClicked,
+                    onNotificationsClicked = onNotificationsClicked,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                )
+
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    contentPadding = PaddingValues(top = 28.dp, bottom = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    if (state.recentTasks.isNotEmpty()) {
+                        item {
+                            SectionTitle("Recent")
+                        }
+                        items(state.recentTasks) { task ->
+                            TaskBubble(task)
+                        }
+                    }
+
+                    if (showSettings) {
+                        item {
+                            SettingsButtons(
+                                onPlanClicked = onPlanClicked,
+                                alwaysListening = state.alwaysListening,
+                                onAlwaysListeningChanged = onAlwaysListeningChanged,
+                                onAccessibilityClicked = onAccessibilityClicked,
+                                onBatteryClicked = onBatteryClicked,
+                                onOverlayClicked = onOverlayClicked,
+                                onNotificationsClicked = onNotificationsClicked,
+                            )
+                        }
+                    }
                 }
 
-                item {
-                    TaskExamples(
-                        examples = remember { defaultTaskExamples },
-                        onExampleTask = onExampleTask,
-                    )
-                }
-
-                if (state.recentTasks.isNotEmpty()) {
-                    item {
-                        SectionTitle("Recent")
-                    }
-                    items(state.recentTasks) { task ->
-                        TaskBubble(task)
-                    }
-                }
-
-                if (showSettings) {
-                    item {
-                        SettingsButtons(
-                            onPlanClicked = onPlanClicked,
-                            alwaysListening = state.alwaysListening,
-                            onAlwaysListeningChanged = onAlwaysListeningChanged,
-                            onAccessibilityClicked = onAccessibilityClicked,
-                            onBatteryClicked = onBatteryClicked,
-                            onOverlayClicked = onOverlayClicked,
-                        )
-                    }
-                }
+                BottomComposer(
+                    draft = state.draft,
+                    onDraftChange = onDraftChange,
+                    onSend = onSendTask,
+                )
             }
-
-            BottomComposer(
-                draft = state.draft,
-                onDraftChange = onDraftChange,
-                onSend = onSendTask,
-            )
         }
     }
 }
@@ -364,8 +382,9 @@ private fun TopChrome(
                 .size(42.dp)
                 .clickable(onClick = onLogoClicked),
             shape = RoundedCornerShape(15.dp),
-            color = Color(0xFFEFF6FF),
-            border = BorderStroke(1.dp, Color(0xFFD6E4FF)),
+            color = Color(0xFF050707),
+            border = BorderStroke(1.dp, Color(0x5538F5EA)),
+            shadowElevation = 6.dp,
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -377,20 +396,15 @@ private fun TopChrome(
             }
         }
 
-        DynamicIsland(
-            state = state,
-            modifier = Modifier.align(Alignment.Center),
-        )
-
         Surface(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .size(42.dp)
                 .clickable(onClick = onSettingsClicked),
             shape = RoundedCornerShape(15.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, Color(0xFFD6E4FF)),
-            shadowElevation = 1.dp,
+            color = Color(0xFF0B1010),
+            border = BorderStroke(1.dp, Color(0x3338F5EA)),
+            shadowElevation = 6.dp,
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -405,53 +419,6 @@ private fun TopChrome(
 }
 
 @Composable
-private fun DynamicIsland(
-    state: MainUiState,
-    modifier: Modifier = Modifier,
-) {
-    val blueGradient = Brush.linearGradient(
-        colors = listOf(Color(0xFF2563EB), Color(0xFF38BDF8)),
-    )
-    Surface(
-        modifier = modifier.width(176.dp),
-        shape = RoundedCornerShape(999.dp),
-        color = Color.Transparent,
-        shadowElevation = 3.dp,
-    ) {
-        Row(
-            modifier = Modifier
-                .background(blueGradient, RoundedCornerShape(999.dp))
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .background(Color.White.copy(alpha = 0.95f), RoundedCornerShape(999.dp)),
-            )
-            Text(
-                text = islandStatus(state),
-                color = Color.White,
-                maxLines = 1,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-    }
-}
-
-private fun islandStatus(state: MainUiState): String {
-    return when {
-        !state.wakeWordPermissionsGranted -> "setup needed"
-        state.alwaysListening -> "listening..."
-        state.message.contains("required", ignoreCase = true) -> "setup needed"
-        state.message.contains("Enable", ignoreCase = true) -> "setup needed"
-        else -> "streaming..."
-    }
-}
-
-@Composable
 private fun BottomComposer(
     draft: String,
     onDraftChange: (String) -> Unit,
@@ -461,8 +428,8 @@ private fun BottomComposer(
         modifier = Modifier
             .fillMaxWidth()
             .imePadding(),
-        color = MaterialTheme.colorScheme.background,
-        shadowElevation = 8.dp,
+        color = Color(0xEE050707),
+        shadowElevation = 14.dp,
     ) {
         ChatInput(
             draft = draft,
@@ -477,13 +444,15 @@ private fun BottomComposer(
 private fun PrerequisiteBanner(
     accessibilityEnabled: Boolean,
     overlayGranted: Boolean,
+    notificationAccessGranted: Boolean,
     onAccessibilityClicked: () -> Unit,
     onOverlayClicked: () -> Unit,
+    onNotificationsClicked: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val allGood = accessibilityEnabled && overlayGranted
-    val bg = if (allGood) Color(0xFFEFF6FF) else Color(0xFFFFF7ED)
-    val fg = if (allGood) Color(0xFF1E3A8A) else Color(0xFF9A3412)
+    val allGood = accessibilityEnabled && overlayGranted && notificationAccessGranted
+    val bg = if (allGood) Color(0x3326E8E0) else Color(0x33FFB020)
+    val fg = if (allGood) Color(0xFF26E8E0) else Color(0xFFFFB020)
 
     Column(
         modifier = modifier
@@ -508,6 +477,16 @@ private fun PrerequisiteBanner(
                 modifier = Modifier.weight(1f),
             )
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SetupChip(
+                label = "Notifications",
+                granted = notificationAccessGranted,
+                onFix = onNotificationsClicked,
+                fg = fg,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(modifier = Modifier.weight(1f))
+        }
     }
 }
 
@@ -522,7 +501,8 @@ private fun SetupChip(
     Surface(
         modifier = modifier.clickable(enabled = !granted, onClick = onFix),
         shape = RoundedCornerShape(14.dp),
-        color = Color.White.copy(alpha = 0.62f),
+        color = Color(0xFF070B0B).copy(alpha = 0.82f),
+        border = BorderStroke(1.dp, fg.copy(alpha = if (granted) 0.28f else 0.42f)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -564,6 +544,17 @@ private fun ChatInput(
             shape = RoundedCornerShape(20.dp),
             singleLine = false,
             maxLines = 3,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color(0xFFEAF1F0),
+                unfocusedTextColor = Color(0xFFEAF1F0),
+                focusedContainerColor = Color(0xFF0B1010),
+                unfocusedContainerColor = Color(0xFF0B1010),
+                focusedBorderColor = Color(0xFF26E8E0),
+                unfocusedBorderColor = Color(0x3326E8E0),
+                cursorColor = Color(0xFF26E8E0),
+                focusedPlaceholderColor = Color(0x88EAF1F0),
+                unfocusedPlaceholderColor = Color(0x66EAF1F0),
+            ),
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                 imeAction = ImeAction.Send,
             ),
@@ -576,6 +567,10 @@ private fun ChatInput(
             onClick = onSend,
             modifier = Modifier.size(56.dp),
             shape = RoundedCornerShape(18.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFF26E8E0),
+                contentColor = Color(0xFF031616),
+            ),
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_send_24),
@@ -587,68 +582,13 @@ private fun ChatInput(
 }
 
 @Composable
-private fun TaskExamples(
-    examples: List<TaskExample>,
-    onExampleTask: (String) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionTitle("Tasks")
-        examples.forEach { example ->
-            TaskExampleRow(example = example, onClick = { onExampleTask(example.instruction) })
-        }
-    }
-}
-
-@Composable
 private fun SectionTitle(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onSurface,
+        color = Color(0xFFEAF1F0),
     )
-}
-
-@Composable
-private fun TaskExampleRow(
-    example: TaskExample,
-    onClick: () -> Unit,
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, Color(0xFFD6E4FF)),
-        shadowElevation = 1.dp,
-    ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .background(Color(0xFFEFF6FF), RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(example.iconRes),
-                    contentDescription = null,
-                    tint = Color.Unspecified,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = example.instruction,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-    }
 }
 
 @Composable
@@ -657,7 +597,7 @@ private fun TaskBubble(task: String) {
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                color = Color(0xFFEFF6FF),
+                color = Color(0x2212D6CF),
                 shape = RoundedCornerShape(16.dp),
             )
             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -665,6 +605,7 @@ private fun TaskBubble(task: String) {
         Text(
             text = task,
             style = MaterialTheme.typography.bodyMedium,
+            color = Color(0xFFEAF1F0),
         )
     }
 }
@@ -677,6 +618,7 @@ private fun SettingsButtons(
     onAccessibilityClicked: () -> Unit,
     onBatteryClicked: () -> Unit,
     onOverlayClicked: () -> Unit,
+    onNotificationsClicked: () -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -688,8 +630,8 @@ private fun SettingsButtons(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, Color(0xFFD6E4FF)),
+            color = Color(0xFF0B1010),
+            border = BorderStroke(1.dp, Color(0x3326E8E0)),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -701,11 +643,12 @@ private fun SettingsButtons(
                         text = "Always listening",
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFEAF1F0),
                     )
                     Text(
                         text = "Say Hey Jarvis from anywhere.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color(0xFFAAB7B5),
                     )
                 }
                 Switch(
@@ -723,37 +666,9 @@ private fun SettingsButtons(
         OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = onOverlayClicked) {
             Text("Allow overlay")
         }
+        OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = onNotificationsClicked) {
+            Text("Allow notification access")
+        }
     }
 }
 
-private data class TaskExample(
-    @param:DrawableRes val iconRes: Int,
-    val instruction: String,
-)
-
-private val defaultTaskExamples = listOf(
-    TaskExample(
-        iconRes = R.drawable.ic_battery_24,
-        instruction = "Check battery level.",
-    ),
-    TaskExample(
-        iconRes = R.drawable.ic_app_24,
-        instruction = "Open Chrome.",
-    ),
-    TaskExample(
-        iconRes = R.drawable.ic_link_24,
-        instruction = "Open example.com.",
-    ),
-    TaskExample(
-        iconRes = R.drawable.ic_share_24,
-        instruction = "Share the text: Hello from Kitty.",
-    ),
-    TaskExample(
-        iconRes = R.drawable.ic_phone_24,
-        instruction = "Dial 1234567890.",
-    ),
-    TaskExample(
-        iconRes = R.drawable.ic_touch_24,
-        instruction = "Open WhatsApp and prepare to send hi to Mom.",
-    ),
-)

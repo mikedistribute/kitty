@@ -25,8 +25,13 @@ android {
 dependencies {
     implementation(project(":core:accessibility"))
     implementation(project(":core:analytics"))
+    implementation(project(":core:device"))
     implementation(project(":core:model"))
     implementation(project(":core:network"))
+    implementation(libs.androidx.core.ktx)
     implementation(libs.hilt.android)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.okhttp)
     ksp(libs.hilt.compiler)
 }

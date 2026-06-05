@@ -1,8 +1,9 @@
 package com.kitty.agent.core.network
 
-import com.kitty.agent.core.model.ClaudeCompletionRequest
-import com.kitty.agent.core.model.ClaudeCompletionResponse
+import com.kitty.agent.core.model.AgentCompletionRequest
+import com.kitty.agent.core.model.AgentCompletionResponse
 
 interface ClaudeProxyClient {
-    suspend fun complete(request: ClaudeCompletionRequest): ClaudeCompletionResponse
+    /** Sends one turn of the tool-use conversation and returns the native Anthropic response. */
+    suspend fun send(request: AgentCompletionRequest): AgentCompletionResponse
 }

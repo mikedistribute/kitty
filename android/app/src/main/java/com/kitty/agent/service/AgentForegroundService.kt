@@ -29,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -109,14 +110,16 @@ class AgentForegroundService : Service() {
                 listeningOverlay.show(IslandState.Thinking)
                 Log.i(TAG, "Running task on default display.")
 
-                var firstSpoken: String? = null
+                // Spoken once, when the agent announces what it's about to do.
+                var spokenSummary: String? = null
+                var summaryJob: Job? = null
                 val result = runCatching {
-                    agentRuntime.execute(task) { assistantText ->
-                        if (firstSpoken == null && assistantText.isNotBlank()) {
-                            firstSpoken = assistantText
-                            listeningOverlay.setState(IslandState.Speaking)
-                            scope.launch {
-                                speakSafely(assistantText)
+                    agentRuntime.execute(task) { summary ->
+                        if (spokenSummary == null && summary.isNotBlank()) {
+                            spokenSummary = summary
+                            listeningOverlay.setState(IslandState.Speaking, summary)
+                            summaryJob = scope.launch {
+                                speakSafely(summary)
                                 listeningOverlay.setState(IslandState.Thinking)
                             }
                         }
@@ -129,24 +132,27 @@ class AgentForegroundService : Service() {
                     Log.i(TAG, "Task ${task.id} finished status=${r?.status} steps=${r?.stepsTaken} actions=${r?.actionResults?.size}")
                 }
 
-                val notificationText = result.fold(
+                val resultText = result.fold(
                     onSuccess = { taskResult ->
-                        buildResultText(taskResult.status, taskResult.assistantText)
+                        taskResult.spokenCompletion.ifBlank { fallbackCompletion(taskResult.status) }
                     },
-                    onFailure = { error ->
-                        error.message ?: "Background task failed."
-                    },
+                    onFailure = { "Sorry, I ran into a problem finishing that." },
                 )
 
                 notificationManager.notify(
                     NOTIFICATION_ID,
-                    notification("Kitty task finished", notificationText.take(240)),
+                    notification("Kitty task finished", resultText.take(240)),
                 )
 
-                if (notificationText.isNotBlank() && notificationText != firstSpoken) {
-                    listeningOverlay.setState(IslandState.Speaking)
-                    speakSafely(notificationText)
+                // Let the spoken intro finish before the result takes over the island.
+                summaryJob?.join()
+
+                // Show the result on screen; speak it unless the intro already said it.
+                listeningOverlay.setState(IslandState.Speaking, resultText)
+                if (resultText.isNotBlank() && resultText != spokenSummary) {
+                    speakSafely(resultText)
                 }
+                delay(RESULT_LINGER_MS)
                 listeningOverlay.hide()
             }
 
@@ -159,13 +165,12 @@ class AgentForegroundService : Service() {
             .onFailure { Log.w(TAG, "TTS speak failed", it) }
     }
 
-    private fun buildResultText(status: PhoneTaskStatus, assistantText: String): String {
-        return when (status) {
-            PhoneTaskStatus.Completed -> assistantText.ifBlank { "Task completed." }
-            PhoneTaskStatus.Failed -> assistantText.ifBlank { "Task failed." }
-            PhoneTaskStatus.NeedsUserVisibleUi -> "This task needs the visible UI. ${assistantText}".trim()
-            PhoneTaskStatus.NoAction -> assistantText.ifBlank { "No action was needed." }
-        }
+    /** Short spoken line for when the model didn't supply its own `completion`. */
+    private fun fallbackCompletion(status: PhoneTaskStatus): String = when (status) {
+        PhoneTaskStatus.Completed -> "All done."
+        PhoneTaskStatus.Failed -> "Sorry, I couldn't finish that one."
+        PhoneTaskStatus.NeedsUserVisibleUi -> "I've gone as far as I can — you'll need to finish on screen."
+        PhoneTaskStatus.NoAction -> "There was nothing for me to do."
     }
 
     private fun Intent?.toPhoneTask(): PhoneTask {
@@ -226,6 +231,8 @@ class AgentForegroundService : Service() {
         private const val EXTRA_TASK_ID = "com.kitty.agent.extra.TASK_ID"
         private const val EXTRA_SOURCE = "com.kitty.agent.extra.SOURCE"
         private const val TAG = "Kitty.AgentService"
+        /** How long the finished-task result stays on screen after it's spoken. */
+        private const val RESULT_LINGER_MS = 3500L
         private const val DEFAULT_WAKE_TASK =
             "The wake word was detected. Inspect the current visible screen and prepare to help the user control the phone."
 

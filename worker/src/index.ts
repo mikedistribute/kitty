@@ -1,8 +1,9 @@
 /**
- * Kitty Claude Proxy Worker
+ * Kitty AI Proxy Worker
  *
- * Keeps Anthropic credentials off-device and normalizes Claude responses for
- * the Kotlin Android client.
+ * Keeps provider credentials off-device and proxies Kitty's AI helpers. The
+ * Android app owns phone-control loops; this worker forwards legacy Claude
+ * turns, mints realtime client secrets, and runs hosted web search.
  */
 
 interface Env {
@@ -11,73 +12,46 @@ interface Env {
   ELEVENLABS_API_KEY?: string;
   ELEVENLABS_VOICE_ID?: string;
   ELEVENLABS_MODEL_ID?: string;
+  OPENAI_API_KEY?: string;
+  XAI_API_KEY?: string;
   ANTHROPIC_VERSION?: string;
   DEFAULT_CLAUDE_MODEL?: string;
+  DEFAULT_REALTIME_MODEL?: string;
+  DEFAULT_REALTIME_VOICE?: string;
+  DEFAULT_REALTIME_PROVIDER?: string;
+  DEFAULT_SEARCH_MODEL?: string;
 }
 
 type ClaudeRole = "user" | "assistant";
 
-interface KittyClaudeMessage {
+/** A message whose content is plain text or a list of Anthropic content blocks. */
+interface AnthropicMessage {
   role: ClaudeRole;
-  content: string;
+  content: unknown;
 }
 
-interface KittyClaudeRequest {
+/** Client-side tool definition supplied by the Android app. */
+interface AnthropicToolDef {
+  name: string;
+  description?: string;
+  input_schema: unknown;
+}
+
+interface KittyAgentRequest {
   system: string;
-  messages: KittyClaudeMessage[];
+  messages: AnthropicMessage[];
+  tools?: AnthropicToolDef[];
   model?: string;
   max_tokens?: number;
   maxTokens?: number;
 }
 
-interface KittyAction {
-  type: string;
-  targetElementId?: number;
-  text?: string;
-  appPackageName?: string;
-  url?: string;
-  phoneNumber?: string;
-  emailAddress?: string;
-  subject?: string;
-  amount?: number;
-}
-
-interface KittyClaudeResponse {
-  text: string;
-  actions: KittyAction[];
-}
-
-interface AnthropicTextBlock {
-  type: "text";
-  text: string;
-}
-
-interface AnthropicMessagesResponse {
-  content?: AnthropicTextBlock[];
-}
-
-const OUTPUT_CONTRACT = `
-
-Return either plain text or a JSON object with this exact shape:
-{
-  "text": "short user-facing explanation",
-  "actions": [
-    {
-      "type": "tap|long_press|type_text|back|home|open_app|open_url|share_text|dial|compose_email|scroll_up|scroll_down|wait|done",
-      "targetElementId": 1,
-      "text": "optional text",
-      "appPackageName": "optional package name",
-      "url": "optional URL",
-      "phoneNumber": "optional phone number",
-      "emailAddress": "optional email address",
-      "subject": "optional email subject",
-      "amount": 1000
-    }
-  ]
-}
-Prefer one small safe action at a time. Do not invent element IDs.
-Prefer direct background-capable routes like open_url, share_text, dial, compose_email, or open_app before UI automation.
-`;
+/** Anthropic server tool — runs web search server-side, no client round-trip. */
+const WEB_SEARCH_TOOL = {
+  type: "web_search_20250305",
+  name: "web_search",
+  max_uses: 5,
+} as const;
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -105,12 +79,18 @@ export default {
       if (url.pathname === "/v1/tts/elevenlabs") {
         return await handleElevenLabsTts(request, env);
       }
+      if (url.pathname === "/v1/realtime/session") {
+        return await handleRealtimeSession(request, env);
+      }
+      if (url.pathname === "/v1/search/web") {
+        return await handleOpenAiWebSearch(request, env);
+      }
     } catch (error) {
       console.error(`[${url.pathname}]`, error);
       return json({ error: "Worker request failed" }, 500);
     }
 
-  return json({ error: "Not found" }, 404);
+    return json({ error: "Not found" }, 404);
   },
 };
 
@@ -155,6 +135,348 @@ interface KittyTtsRequest {
   stability?: number;
   similarityBoost?: number;
 }
+
+interface KittyRealtimeSessionRequest {
+  provider?: string;
+  model?: string;
+  voice?: string;
+  safetyIdentifier?: string;
+}
+
+interface KittySearchRequest {
+  query?: string;
+  model?: string;
+  allowedDomains?: string[];
+  externalWebAccess?: boolean;
+  country?: string;
+  city?: string;
+  region?: string;
+  timezone?: string;
+}
+
+interface UpstreamRealtimeSecret {
+  value?: string;
+  secret?: string;
+  client_secret?: {
+    value?: string;
+    expires_at?: number;
+  };
+  expires_at?: number;
+}
+
+type RealtimeProvider = "openai" | "xai";
+
+async function handleRealtimeSession(request: Request, env: Env): Promise<Response> {
+  const body = await readJson<KittyRealtimeSessionRequest>(request).catch(
+    () => ({} as KittyRealtimeSessionRequest),
+  );
+  const requestedModel = body.model || env.DEFAULT_REALTIME_MODEL || "gpt-realtime-2";
+  const provider = realtimeProvider(body.provider || env.DEFAULT_REALTIME_PROVIDER, requestedModel);
+  const model = normalizeRealtimeModel(requestedModel, provider);
+  const voice = normalizeRealtimeVoice(body.voice, env.DEFAULT_REALTIME_VOICE, provider);
+
+  if (provider === "xai") {
+    return await handleXaiRealtimeSession(env, model, voice);
+  }
+  return await handleOpenAiRealtimeSession(env, model, voice, body.safetyIdentifier);
+}
+
+async function handleOpenAiRealtimeSession(
+  env: Env,
+  model: string,
+  voice: string,
+  safetyIdentifier?: string,
+): Promise<Response> {
+  if (!env.OPENAI_API_KEY) {
+    return json({ error: "OPENAI_API_KEY is not configured" }, 500);
+  }
+
+  const response = await fetch("https://api.openai.com/v1/realtime/client_secrets", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+      "content-type": "application/json",
+      ...(safetyIdentifier ? { "OpenAI-Safety-Identifier": safetyIdentifier } : {}),
+    },
+    body: JSON.stringify({
+      session: {
+        type: "realtime",
+        model,
+        audio: {
+          output: { voice },
+        },
+      },
+    }),
+  });
+
+  const text = await response.text();
+  if (!response.ok) {
+    console.error(`OpenAI realtime session error ${response.status}: ${text.slice(0, 1000)}`);
+    return json({ error: "OpenAI realtime session request failed", status: response.status }, response.status);
+  }
+
+  const secret = parseJson<UpstreamRealtimeSecret>(text);
+  const token = extractRealtimeToken(secret);
+  if (!token) return json({ error: "OpenAI realtime session response missing token" }, 502);
+
+  return json({
+    provider: "openai",
+    model,
+    voice,
+    websocketUrl: `wss://api.openai.com/v1/realtime?model=${encodeURIComponent(model)}`,
+    token,
+    expiresAt: secret.expires_at ?? secret.client_secret?.expires_at,
+  });
+}
+
+async function handleXaiRealtimeSession(
+  env: Env,
+  model: string,
+  voice: string,
+): Promise<Response> {
+  if (!env.XAI_API_KEY) {
+    return json({ error: "XAI_API_KEY is not configured" }, 500);
+  }
+
+  const response = await fetch("https://api.x.ai/v1/realtime/client_secrets", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.XAI_API_KEY}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      expires_after: { seconds: 300 },
+    }),
+  });
+
+  const text = await response.text();
+  if (!response.ok) {
+    console.error(`xAI realtime session error ${response.status}: ${text.slice(0, 1000)}`);
+    return json({ error: "xAI realtime session request failed", status: response.status }, response.status);
+  }
+
+  const secret = parseJson<UpstreamRealtimeSecret>(text);
+  const token = extractRealtimeToken(secret);
+  if (!token) return json({ error: "xAI realtime session response missing token" }, 502);
+
+  return json({
+    provider: "xai",
+    model,
+    voice,
+    websocketUrl: `wss://api.x.ai/v1/realtime?model=${encodeURIComponent(model)}`,
+    token,
+    expiresAt: secret.expires_at ?? secret.client_secret?.expires_at,
+  });
+}
+
+function realtimeProvider(provider: string | undefined, model: string): RealtimeProvider {
+  const normalized = provider?.trim().toLowerCase();
+  if (normalized === "xai" || normalized === "grok") return "xai";
+  if (normalized === "openai") return "openai";
+  return model.trim().toLowerCase().startsWith("grok-") ? "xai" : "openai";
+}
+
+function normalizeRealtimeModel(model: string, provider: RealtimeProvider): string {
+  const trimmed = model.trim();
+  if (trimmed) return trimmed;
+  return provider === "xai" ? "grok-voice-latest" : "gpt-realtime-2";
+}
+
+function defaultRealtimeVoice(provider: RealtimeProvider): string {
+  return provider === "xai" ? "eve" : "marin";
+}
+
+function normalizeRealtimeVoice(
+  requestedVoice: string | undefined,
+  envVoice: string | undefined,
+  provider: RealtimeProvider,
+): string {
+  const selected = (requestedVoice || envVoice || "").trim();
+  if (!selected) return defaultRealtimeVoice(provider);
+  if (provider === "xai" && OPENAI_REALTIME_VOICES.has(selected.toLowerCase())) {
+    return defaultRealtimeVoice(provider);
+  }
+  return selected;
+}
+
+function extractRealtimeToken(secret: UpstreamRealtimeSecret): string {
+  return (secret.value || secret.secret || secret.client_secret?.value || "").trim();
+}
+
+async function handleOpenAiWebSearch(request: Request, env: Env): Promise<Response> {
+  if (!env.OPENAI_API_KEY) {
+    return json({ error: "OPENAI_API_KEY is not configured" }, 500);
+  }
+
+  const body = await readJson<KittySearchRequest>(request);
+  const query = typeof body.query === "string" ? body.query.trim() : "";
+  if (!query) {
+    return json({ error: "Request body requires a non-empty query field." }, 400);
+  }
+
+  const model = normalizeSearchModel(body.model, env);
+  const response = await fetch("https://api.openai.com/v1/responses", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      model,
+      ...(supportsReasoningEffort(model) ? { reasoning: { effort: "low" } } : {}),
+      tools: [openAiWebSearchTool(body)],
+      tool_choice: "auto",
+      include: ["web_search_call.action.sources"],
+      max_output_tokens: 700,
+      input: [
+        "You are a hosted web-search helper for Kitty, a realtime voice Android agent.",
+        "Use web search for this request and return a concise, source-grounded answer that can be spoken aloud.",
+        "Keep the answer short unless the user clearly needs detail. Prefer fresh facts over background explanation.",
+        `User request: ${query}`,
+      ].join("\n\n"),
+    }),
+  });
+
+  const text = await response.text();
+  if (!response.ok) {
+    console.error(`OpenAI web search error ${response.status}: ${text.slice(0, 1000)}`);
+    return json({ error: "OpenAI web search request failed", status: response.status }, response.status);
+  }
+
+  const searchResponse = parseJson<OpenAiResponse>(text);
+  return json({
+    provider: "openai",
+    model,
+    query,
+    answer: extractOpenAiResponseText(searchResponse),
+    sources: extractOpenAiSources(searchResponse),
+  });
+}
+
+type OpenAiResponse = {
+  output_text?: string;
+  output?: Array<Record<string, unknown>>;
+};
+
+type SearchSource = {
+  title?: string;
+  url: string;
+};
+
+function normalizeSearchModel(model: string | undefined, env: Env): string {
+  const selected = (model || env.DEFAULT_SEARCH_MODEL || "").trim();
+  return selected || "gpt-5-mini";
+}
+
+function supportsReasoningEffort(model: string): boolean {
+  const normalized = model.trim().toLowerCase();
+  return normalized.startsWith("gpt-5") || /^o\d/.test(normalized);
+}
+
+function openAiWebSearchTool(body: KittySearchRequest): Record<string, unknown> {
+  const tool: Record<string, unknown> = {
+    type: "web_search",
+    external_web_access: body.externalWebAccess ?? true,
+  };
+
+  const allowedDomains = normalizeAllowedDomains(body.allowedDomains);
+  if (allowedDomains.length > 0) {
+    tool.filters = { allowed_domains: allowedDomains };
+  }
+
+  const userLocation = normalizeUserLocation(body);
+  if (userLocation) {
+    tool.user_location = userLocation;
+  }
+
+  return tool;
+}
+
+function normalizeAllowedDomains(domains: string[] | undefined): string[] {
+  if (!Array.isArray(domains)) return [];
+  const normalized = domains
+    .map((domain) => (typeof domain === "string" ? domain.trim().toLowerCase() : ""))
+    .map((domain) => domain.replace(/^https?:\/\//, "").replace(/\/.*$/, ""))
+    .filter((domain) => domain.length > 0);
+  return [...new Set(normalized)].slice(0, 100);
+}
+
+function normalizeUserLocation(body: KittySearchRequest): Record<string, string> | undefined {
+  const location: Record<string, string> = { type: "approximate" };
+  const country = typeof body.country === "string" ? body.country.trim().toUpperCase() : "";
+  const city = typeof body.city === "string" ? body.city.trim() : "";
+  const region = typeof body.region === "string" ? body.region.trim() : "";
+  const timezone = typeof body.timezone === "string" ? body.timezone.trim() : "";
+
+  if (/^[A-Z]{2}$/.test(country)) location.country = country;
+  if (city) location.city = city;
+  if (region) location.region = region;
+  if (timezone) location.timezone = timezone;
+
+  return Object.keys(location).length > 1 ? location : undefined;
+}
+
+function extractOpenAiResponseText(response: OpenAiResponse): string {
+  if (typeof response.output_text === "string" && response.output_text.trim()) {
+    return response.output_text.trim();
+  }
+
+  const parts: string[] = [];
+  for (const item of response.output ?? []) {
+    const content = Array.isArray(item.content) ? item.content : [];
+    for (const block of content) {
+      if (!block || typeof block !== "object") continue;
+      const text = (block as Record<string, unknown>).text;
+      if (typeof text === "string" && text.trim()) parts.push(text.trim());
+    }
+  }
+  return parts.join("\n").trim();
+}
+
+function extractOpenAiSources(response: OpenAiResponse): SearchSource[] {
+  const sources = new Map<string, SearchSource>();
+
+  for (const item of response.output ?? []) {
+    const action = item.action;
+    if (action && typeof action === "object") {
+      const actionSources = (action as Record<string, unknown>).sources;
+      if (Array.isArray(actionSources)) addSourceObjects(sources, actionSources);
+    }
+
+    const content = Array.isArray(item.content) ? item.content : [];
+    for (const block of content) {
+      if (!block || typeof block !== "object") continue;
+      const annotations = (block as Record<string, unknown>).annotations;
+      if (Array.isArray(annotations)) addSourceObjects(sources, annotations);
+    }
+  }
+
+  return [...sources.values()].slice(0, 8);
+}
+
+function addSourceObjects(target: Map<string, SearchSource>, values: unknown[]): void {
+  for (const value of values) {
+    if (!value || typeof value !== "object") continue;
+    const source = value as Record<string, unknown>;
+    const url = typeof source.url === "string" ? source.url.trim() : "";
+    if (!url || target.has(url)) continue;
+    const title = typeof source.title === "string" ? source.title.trim() : "";
+    target.set(url, title ? { title, url } : { url });
+  }
+}
+
+const OPENAI_REALTIME_VOICES = new Set([
+  "alloy",
+  "ash",
+  "ballad",
+  "coral",
+  "echo",
+  "sage",
+  "shimmer",
+  "verse",
+  "marin",
+  "cedar",
+]);
 
 async function handleElevenLabsTts(request: Request, env: Env): Promise<Response> {
   if (!env.ELEVENLABS_API_KEY) {
@@ -212,6 +534,11 @@ async function handleElevenLabsTts(request: Request, env: Env): Promise<Response
   );
 }
 
+/**
+ * Proxies one turn of the agent's tool-use conversation to Anthropic and returns
+ * the native response unchanged — the Android app parses tool_use blocks and
+ * drives the loop.
+ */
 async function handleKittyClaudeMessages(
   request: Request,
   env: Env,
@@ -220,7 +547,7 @@ async function handleKittyClaudeMessages(
     return json({ error: "ANTHROPIC_API_KEY is not configured" }, 500);
   }
 
-  const kittyRequest = await readJson<KittyClaudeRequest>(request);
+  const kittyRequest = await readJson<KittyAgentRequest>(request);
   const anthropicRequest = toAnthropicRequest(kittyRequest, env);
 
   const anthropicResponse = await fetch("https://api.anthropic.com/v1/messages", {
@@ -245,19 +572,41 @@ async function handleKittyClaudeMessages(
     );
   }
 
-  const anthropicBody = parseJson<AnthropicMessagesResponse>(responseText);
-  const text = extractText(anthropicBody);
-
-  return json(parseKittyResponse(text));
+  // Pass the native Anthropic response straight through to the app.
+  return withCors(
+    new Response(responseText, {
+      status: 200,
+      headers: { "content-type": "application/json; charset=utf-8" },
+    }),
+  );
 }
 
-function toAnthropicRequest(request: KittyClaudeRequest, env: Env) {
+function toAnthropicRequest(request: KittyAgentRequest, env: Env) {
   assertKittyRequest(request);
+
+  const clientTools = (request.tools ?? []).map((tool) => ({
+    name: tool.name,
+    description: tool.description ?? "",
+    input_schema: tool.input_schema,
+  }));
+
+  // web_search runs server-side; the app's phone-action tools run client-side.
+  const tools: Array<Record<string, unknown>> = [WEB_SEARCH_TOOL, ...clientTools];
+  // Cache the stable prefix (system prompt + every tool definition).
+  if (tools.length > 0) {
+    tools[tools.length - 1] = {
+      ...tools[tools.length - 1],
+      cache_control: { type: "ephemeral" },
+    };
+  }
 
   return {
     model: normalizeModel(request.model, env),
-    max_tokens: request.max_tokens ?? request.maxTokens ?? 1024,
-    system: `${request.system}${OUTPUT_CONTRACT}`,
+    max_tokens: request.max_tokens ?? request.maxTokens ?? 2048,
+    system: [
+      { type: "text", text: request.system, cache_control: { type: "ephemeral" } },
+    ],
+    tools,
     messages: request.messages.map((message) => ({
       role: message.role,
       content: message.content,
@@ -265,7 +614,7 @@ function toAnthropicRequest(request: KittyClaudeRequest, env: Env) {
   };
 }
 
-function assertKittyRequest(request: KittyClaudeRequest): void {
+function assertKittyRequest(request: KittyAgentRequest): void {
   if (!request || typeof request !== "object") {
     throw new Error("Request body must be a JSON object.");
   }
@@ -296,50 +645,8 @@ function parseJson<T>(text: string): T {
   try {
     return JSON.parse(text) as T;
   } catch {
-    throw new Error("Invalid JSON response from Anthropic.");
+    throw new Error("Invalid JSON response from upstream.");
   }
-}
-
-function extractText(response: AnthropicMessagesResponse): string {
-  return response.content
-    ?.filter((block) => block.type === "text")
-    .map((block) => block.text)
-    .join("\n")
-    .trim() ?? "";
-}
-
-function parseKittyResponse(text: string): KittyClaudeResponse {
-  const jsonText = extractJsonObject(text);
-  if (jsonText) {
-    try {
-      const parsed = JSON.parse(jsonText) as Partial<KittyClaudeResponse>;
-      return {
-        text: typeof parsed.text === "string" ? parsed.text : text,
-        actions: Array.isArray(parsed.actions) ? parsed.actions : [],
-      };
-    } catch {
-      // Fall through to plain text.
-    }
-  }
-
-  return {
-    text,
-    actions: [],
-  };
-}
-
-function extractJsonObject(text: string): string | null {
-  const trimmed = text.trim();
-  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-    return trimmed;
-  }
-
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
-  if (fenced?.[1]?.trim().startsWith("{")) {
-    return fenced[1].trim();
-  }
-
-  return null;
 }
 
 function json(body: unknown, status = 200): Response {

@@ -34,9 +34,19 @@ class AndroidAccessibilityGateway @Inject constructor(
         return AccessibilitySessionHolder.service?.windowSignature().orEmpty()
     }
 
+    override suspend fun screenshot(): ByteArray? {
+        val service = AccessibilitySessionHolder.service
+        if (service == null) {
+            Log.w(TAG, "Accessibility service not bound; cannot capture screenshot.")
+            return null
+        }
+        return service.captureScreenshot()
+    }
+
     override suspend fun perform(action: AgentAction, displayId: Int): ActionResult {
         return when (action.type) {
             AgentActionType.Tap -> performClick(action, displayId)
+            AgentActionType.TapAt -> performTapAt(action)
             AgentActionType.LongPress -> performLongClick(action, displayId)
             AgentActionType.TypeText -> performTextInput(action, displayId)
             AgentActionType.ScrollUp -> performScroll(
@@ -139,6 +149,39 @@ class AndroidAccessibilityGateway @Inject constructor(
                 "Tapped '$text' (escalated to physical gesture)."
             } else {
                 "Physical tap on '$text' was cancelled by the system."
+            },
+            channel = ActionExecutionChannel.Accessibility,
+        )
+    }
+
+    /**
+     * Taps a normalized 0–1000 coordinate read off the screenshot. Used when Claude can
+     * see a target in the image that the accessibility tree does not expose as a node.
+     */
+    private suspend fun performTapAt(action: AgentAction): ActionResult {
+        val service = AccessibilitySessionHolder.service ?: return serviceMissing()
+        val nx = action.x
+        val ny = action.y
+        if (nx == null || ny == null) {
+            return ActionResult(
+                success = false,
+                message = "tap_at needs x and y as integers from 0 to 1000.",
+                channel = ActionExecutionChannel.Accessibility,
+            )
+        }
+        val metrics = service.resources.displayMetrics
+        val px = nx.coerceIn(0, 1000) / 1000f * metrics.widthPixels
+        val py = ny.coerceIn(0, 1000) / 1000f * metrics.heightPixels
+        touchVisualization.showTap(px, py)
+
+        val ok = service.dispatchTap(px, py)
+        delay(POST_GESTURE_SETTLE_MS)
+        return ActionResult(
+            success = ok,
+            message = if (ok) {
+                "Tapped screen point ($nx, $ny)."
+            } else {
+                "Physical tap at ($nx, $ny) was cancelled by the system."
             },
             channel = ActionExecutionChannel.Accessibility,
         )

@@ -47,6 +47,21 @@ android {
         buildConfigField("String", "KITTY_OPENWAKEWORD_ASSET", "\"hi_kitty.onnx\"")
         buildConfigField(
             "String",
+            "KITTY_REALTIME_MODEL",
+            "\"${localProperty("KITTY_REALTIME_MODEL", "gpt-realtime-2")}\"",
+        )
+        buildConfigField(
+            "String",
+            "KITTY_REALTIME_VOICE",
+            "\"${localProperty("KITTY_REALTIME_VOICE")}\"",
+        )
+        buildConfigField(
+            "Boolean",
+            "KITTY_REALTIME_ENABLED",
+            localProperty("KITTY_REALTIME_ENABLED", "true"),
+        )
+        buildConfigField(
+            "String",
             "KITTY_ELEVENLABS_VOICE_ID",
             "\"${localProperty("KITTY_ELEVENLABS_VOICE_ID")}\"",
         )
@@ -93,6 +108,7 @@ dependencies {
     implementation(project(":core:analytics"))
     implementation(project(":core:common"))
     implementation(project(":core:data"))
+    implementation(project(":core:device"))
     implementation(project(":core:model"))
     implementation(project(":core:network"))
     implementation(project(":core:overlay"))

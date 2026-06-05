@@ -17,12 +17,6 @@ abstract class VoiceModule {
 
     @Binds
     @Singleton
-    abstract fun bindSpeechCommandRecognizer(
-        recognizer: HybridSpeechCommandRecognizer,
-    ): SpeechCommandRecognizer
-
-    @Binds
-    @Singleton
     abstract fun bindTextToSpeechClient(
         client: ElevenLabsTextToSpeechClient,
     ): TextToSpeechClient

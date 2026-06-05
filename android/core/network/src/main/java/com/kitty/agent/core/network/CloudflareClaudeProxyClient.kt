@@ -1,8 +1,8 @@
 package com.kitty.agent.core.network
 
 import android.util.Log
-import com.kitty.agent.core.model.ClaudeCompletionRequest
-import com.kitty.agent.core.model.ClaudeCompletionResponse
+import com.kitty.agent.core.model.AgentCompletionRequest
+import com.kitty.agent.core.model.AgentCompletionResponse
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.header
@@ -16,21 +16,25 @@ internal class CloudflareClaudeProxyClient @Inject constructor(
     private val config: ClaudeProxyConfig,
     private val httpClient: HttpClient,
 ) : ClaudeProxyClient {
-    override suspend fun complete(request: ClaudeCompletionRequest): ClaudeCompletionResponse {
+    override suspend fun send(request: AgentCompletionRequest): AgentCompletionResponse {
         check(config.baseUrl.isNotBlank()) {
             "KITTY_CLAUDE_PROXY_BASE_URL is not configured."
         }
 
         val endpoint = "${config.baseUrl.trimEnd('/')}/v1/claude/messages"
         val started = System.currentTimeMillis()
-        Log.d(TAG, "POST $endpoint messages=${request.messages.size}")
+        Log.d(TAG, "POST $endpoint messages=${request.messages.size} tools=${request.tools.size}")
         return try {
             val response = httpClient.post(endpoint) {
                 contentType(ContentType.Application.Json)
                 header("X-Kitty-Platform", "android")
                 setBody(request)
-            }.body<ClaudeCompletionResponse>()
-            Log.i(TAG, "Claude proxy response: actions=${response.actions.size} elapsedMs=${System.currentTimeMillis() - started}")
+            }.body<AgentCompletionResponse>()
+            Log.i(
+                TAG,
+                "Claude proxy response: stop=${response.stopReason} blocks=${response.content.size} " +
+                    "elapsedMs=${System.currentTimeMillis() - started}",
+            )
             response
         } catch (error: Throwable) {
             Log.e(TAG, "Claude proxy POST failed after ${System.currentTimeMillis() - started}ms", error)

@@ -18,6 +18,7 @@ data class MainUiState(
     val recentTasks: List<String> = emptyList(),
     val accessibilityEnabled: Boolean = false,
     val overlayGranted: Boolean = false,
+    val notificationAccessGranted: Boolean = false,
     val alwaysListening: Boolean = false,
     val wakeWordPermissionsGranted: Boolean = false,
 )
@@ -81,11 +82,16 @@ class MainViewModel @Inject constructor(
         mutableState.update { it.copy(message = message) }
     }
 
-    fun updatePrerequisites(accessibilityEnabled: Boolean, overlayGranted: Boolean) {
+    fun updatePrerequisites(
+        accessibilityEnabled: Boolean,
+        overlayGranted: Boolean,
+        notificationAccessGranted: Boolean,
+    ) {
         mutableState.update {
             it.copy(
                 accessibilityEnabled = accessibilityEnabled,
                 overlayGranted = overlayGranted,
+                notificationAccessGranted = notificationAccessGranted,
             )
         }
     }

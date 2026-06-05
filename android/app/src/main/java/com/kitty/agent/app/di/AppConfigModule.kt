@@ -1,9 +1,9 @@
 package com.kitty.agent.app.di
 
 import com.kitty.agent.BuildConfig
+import com.kitty.agent.core.agent.RealtimeVoiceConfig
 import com.kitty.agent.core.analytics.AnalyticsConfig
 import com.kitty.agent.core.network.ClaudeProxyConfig
-import com.kitty.agent.core.voice.SpeechToTextConfig
 import com.kitty.agent.core.voice.TextToSpeechConfig
 import com.kitty.agent.core.voice.WakeWordConfig
 import dagger.Module
@@ -46,9 +46,13 @@ object AppConfigModule {
 
     @Provides
     @Singleton
-    fun provideSpeechToTextConfig(): SpeechToTextConfig {
-        return SpeechToTextConfig(
+    fun provideRealtimeVoiceConfig(): RealtimeVoiceConfig {
+        return RealtimeVoiceConfig(
             kittyWorkerBaseUrl = BuildConfig.KITTY_CLAUDE_PROXY_BASE_URL,
+            model = BuildConfig.KITTY_REALTIME_MODEL,
+            voice = BuildConfig.KITTY_REALTIME_VOICE,
+            enabled = BuildConfig.KITTY_REALTIME_ENABLED &&
+                BuildConfig.KITTY_CLAUDE_PROXY_BASE_URL.isNotBlank(),
         )
     }
 

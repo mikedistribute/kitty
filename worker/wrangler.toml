@@ -2,10 +2,21 @@ name = "kitty-claude-proxy"
 main = "src/index.ts"
 compatibility_date = "2026-04-24"
 
+# Enable queryable logs (Workers Logs). Lets `wrangler tail` and the dashboard
+# Observability view show request logs + console output.
+[observability]
+enabled = true
+
 [vars]
 ANTHROPIC_VERSION = "2023-06-01"
 DEFAULT_CLAUDE_MODEL = "claude-sonnet-4-5-20250929"
 ELEVENLABS_MODEL_ID = "eleven_flash_v2_5"
+DEFAULT_REALTIME_PROVIDER = "openai"
+DEFAULT_REALTIME_MODEL = "gpt-realtime-2"
+DEFAULT_REALTIME_VOICE = "marin"
+DEFAULT_SEARCH_MODEL = "gpt-5-mini"
 # Set ELEVENLABS_VOICE_ID here (it's not secret) or per-request from the app.
 # ELEVENLABS_VOICE_ID = "your-voice-id"
 # Set ELEVENLABS_API_KEY as a secret: npx wrangler secret put ELEVENLABS_API_KEY
+# Set OPENAI_API_KEY as a secret: npx wrangler secret put OPENAI_API_KEY
+# To try Grok, also set XAI_API_KEY and use DEFAULT_REALTIME_MODEL = "grok-voice-latest".

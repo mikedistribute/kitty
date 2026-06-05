@@ -26,7 +26,10 @@ enum class PhoneTaskSource {
 data class PhoneTaskResult(
     val task: PhoneTask,
     val status: PhoneTaskStatus,
+    /** Verbose on-screen status from the final step. Not spoken aloud. */
     val assistantText: String,
+    /** Short spoken result line for TTS. Blank when the model gave none. */
+    val spokenCompletion: String = "",
     val actionResults: List<ActionResult>,
     val stepsTaken: Int,
 )

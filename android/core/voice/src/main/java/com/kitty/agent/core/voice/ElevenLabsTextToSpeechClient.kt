@@ -3,8 +3,11 @@ package com.kitty.agent.core.voice
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -14,12 +17,13 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.File
+import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 @Singleton
 class ElevenLabsTextToSpeechClient @Inject constructor(
@@ -33,18 +37,26 @@ class ElevenLabsTextToSpeechClient @Inject constructor(
     private val activePlayer = AtomicReference<MediaPlayer?>(null)
     private val activeFile = AtomicReference<File?>(null)
 
+    @Volatile private var systemTts: TextToSpeech? = null
+    @Volatile private var systemTtsReady: CompletableDeferred<Boolean>? = null
+
     override suspend fun speak(text: String) {
-        if (!config.enabled) {
-            Log.w(TAG, "TTS disabled: KITTY_CLAUDE_PROXY_BASE_URL is blank.")
-            return
-        }
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
 
         stop()
 
-        val audioFile = withContext(Dispatchers.IO) { fetchToTempFile(trimmed) } ?: return
-        playFile(audioFile)
+        val audioFile = if (config.enabled) {
+            withContext(Dispatchers.IO) { fetchToTempFile(trimmed) }
+        } else {
+            Log.w(TAG, "ElevenLabs disabled: KITTY_CLAUDE_PROXY_BASE_URL is blank; using system TTS.")
+            null
+        }
+
+        if (audioFile != null && playFile(audioFile)) return
+
+        Log.i(TAG, "Falling back to Android system TTS.")
+        speakWithSystemTts(trimmed)
     }
 
     override fun stop() {
@@ -52,6 +64,7 @@ class ElevenLabsTextToSpeechClient @Inject constructor(
         runCatching { player?.stop() }
         runCatching { player?.release() }
         activeFile.getAndSet(null)?.delete()
+        runCatching { systemTts?.stop() }
     }
 
     private fun fetchToTempFile(text: String): File? {
@@ -83,8 +96,9 @@ class ElevenLabsTextToSpeechClient @Inject constructor(
         }.onFailure { Log.e(TAG, "TTS request error", it) }.getOrNull()
     }
 
-    private suspend fun playFile(file: File) {
-        suspendCancellableCoroutine<Unit> { continuation ->
+    /** Plays [file]; returns true when playback started, false on any failure (caller falls back). */
+    private suspend fun playFile(file: File): Boolean =
+        suspendCancellableCoroutine { continuation ->
             val player = MediaPlayer().apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
@@ -97,33 +111,33 @@ class ElevenLabsTextToSpeechClient @Inject constructor(
             activeFile.set(file)
 
             var resumed = false
-            fun resumeOnce(block: () -> Unit) {
+            fun resumeOnce(value: Boolean) {
                 if (!resumed) {
                     resumed = true
-                    block()
+                    continuation.resume(value)
                 }
             }
 
             player.setOnPreparedListener {
                 runCatching { it.start() }
                     .onSuccess {
-                        Log.i(TAG, "TTS playback started bytes=${file.length()}")
-                        resumeOnce { continuation.resume(Unit) }
+                        Log.i(TAG, "ElevenLabs playback started bytes=${file.length()}")
+                        resumeOnce(true)
                     }
                     .onFailure { error ->
-                        Log.e(TAG, "TTS playback start failed", error)
+                        Log.e(TAG, "ElevenLabs playback start failed", error)
                         cleanup(file)
-                        resumeOnce { continuation.resumeWithException(error) }
+                        resumeOnce(false)
                     }
             }
             player.setOnErrorListener { _, what, extra ->
-                Log.e(TAG, "TTS MediaPlayer error what=$what extra=$extra")
+                Log.e(TAG, "ElevenLabs MediaPlayer error what=$what extra=$extra")
                 cleanup(file)
-                resumeOnce { continuation.resume(Unit) }
+                resumeOnce(false)
                 true
             }
             player.setOnCompletionListener {
-                Log.d(TAG, "TTS playback completed")
+                Log.d(TAG, "ElevenLabs playback completed")
                 cleanup(file)
             }
 
@@ -133,11 +147,78 @@ class ElevenLabsTextToSpeechClient @Inject constructor(
                 player.setDataSource(file.absolutePath)
                 player.prepareAsync()
             }.onFailure { error ->
-                Log.e(TAG, "TTS prepare failed", error)
+                Log.e(TAG, "ElevenLabs prepare failed", error)
                 cleanup(file)
-                resumeOnce { continuation.resumeWithException(error) }
+                resumeOnce(false)
             }
         }
+
+    private suspend fun speakWithSystemTts(text: String) {
+        val engine = ensureSystemTts()
+        if (engine == null) {
+            Log.w(TAG, "System TTS unavailable; nothing spoken.")
+            return
+        }
+
+        suspendCancellableCoroutine<Unit> { continuation ->
+            val utteranceId = UUID.randomUUID().toString()
+            var resumed = false
+            fun resumeOnce() {
+                if (!resumed) {
+                    resumed = true
+                    continuation.resume(Unit)
+                }
+            }
+
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) = Unit
+                override fun onDone(id: String?) {
+                    if (id == utteranceId) resumeOnce()
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(id: String?) {
+                    if (id == utteranceId) {
+                        Log.e(TAG, "System TTS error for utterance $id")
+                        resumeOnce()
+                    }
+                }
+
+                override fun onError(id: String?, errorCode: Int) {
+                    if (id == utteranceId) {
+                        Log.e(TAG, "System TTS error code=$errorCode for utterance $id")
+                        resumeOnce()
+                    }
+                }
+            })
+
+            val result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            if (result == TextToSpeech.ERROR) {
+                Log.e(TAG, "System TTS speak() returned ERROR.")
+                resumeOnce()
+            }
+            continuation.invokeOnCancellation { runCatching { engine.stop() } }
+        }
+    }
+
+    private suspend fun ensureSystemTts(): TextToSpeech? {
+        systemTts?.let { existing ->
+            if (systemTtsReady?.await() == true) return existing
+            return null
+        }
+        val ready = CompletableDeferred<Boolean>()
+        systemTtsReady = ready
+        val engine = TextToSpeech(context) { status ->
+            ready.complete(status == TextToSpeech.SUCCESS)
+        }
+        systemTts = engine
+        val ok = ready.await()
+        if (!ok) {
+            Log.e(TAG, "System TTS init failed.")
+            return null
+        }
+        runCatching { engine.language = Locale.getDefault() }
+        return engine
     }
 
     private fun cleanup(file: File) {

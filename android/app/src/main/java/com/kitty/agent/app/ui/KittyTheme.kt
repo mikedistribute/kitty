@@ -8,25 +8,33 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 private val LightColors: ColorScheme = lightColorScheme(
-    primary = Color(0xFF2563EB),
-    secondary = Color(0xFF0F766E),
-    tertiary = Color(0xFFB45309),
-    background = Color(0xFFF8FAFC),
-    surface = Color(0xFFFFFFFF),
-    onPrimary = Color.White,
+    primary = Color(0xFF008B88),
+    secondary = Color(0xFF9B2BA5),
+    tertiary = Color(0xFFB26D00),
+    background = Color(0xFFF4F7F6),
+    surface = Color(0xFFFBFEFD),
+    onPrimary = Color(0xFFF4FFFF),
 )
 
 private val DarkColors: ColorScheme = darkColorScheme(
-    primary = Color(0xFF93C5FD),
-    secondary = Color(0xFF5EEAD4),
-    tertiary = Color(0xFFFBBF24),
-    background = Color(0xFF0B1120),
-    surface = Color(0xFF111827),
+    primary = Color(0xFF26E8E0),
+    secondary = Color(0xFFE726E8),
+    tertiary = Color(0xFFFFB020),
+    background = Color(0xFF050707),
+    surface = Color(0xFF0B1010),
+    surfaceVariant = Color(0xFF111919),
+    onPrimary = Color(0xFF031616),
+    onSecondary = Color(0xFF210021),
+    onTertiary = Color(0xFF221303),
+    onBackground = Color(0xFFEAF1F0),
+    onSurface = Color(0xFFEAF1F0),
+    onSurfaceVariant = Color(0xFFAAB7B5),
+    outline = Color(0xFF203130),
 )
 
 @Composable
 fun KittyTheme(
-    darkTheme: Boolean = false,
+    darkTheme: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     MaterialTheme(
