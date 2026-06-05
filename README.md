@@ -2,6 +2,10 @@
 
 Kitty is an agent-first phone experience.
 
+> **📲 Download:** Grab the latest installable APK from the [Releases page](../../releases/latest).
+> Sideload it onto an Android phone (you'll need to allow "install from unknown sources"), since
+> Kitty is **not** on the Play Store — see [Why Kitty isn't on the Play Store](#why-kitty-isnt-on-the-play-store) for the honest reason why.
+
 Today, smartphones are organized around apps. Users learn which app does what, jump between
 screens, copy information across silos, and adapt their behavior to software that was built for
 someone else's generic workflow.
@@ -72,6 +76,49 @@ apps without needing to build a full mobile product from scratch.
 For investors, Kitty is a wedge into the next mobile platform shift: from app-centric phones to
 agent-centric phones, where personalization, task execution, and generated software become the
 new interface layer.
+
+## Demos
+
+Seeing is believing. Kitty is easiest to understand in motion — watching it hear a wake word, look at
+the screen, and actually drive the phone to finish a task.
+
+<!-- Demo videos / GIFs go here. Drop them in below as they're recorded. -->
+
+_Demo videos coming soon — I'm recording a batch of real-device walkthroughs so you can watch Kitty
+work end to end (wake word → plan → on-screen actions → spoken reply). Check back here, or watch them
+on [YouTube](https://www.youtube.com/@bmikdaam)._
+
+## Why Kitty isn't on the Play Store
+
+People keep asking why they can't just install Kitty from Google Play. Short answer: **I literally
+can't ship it there right now**, and the biggest reason is a real Google Play policy that Kitty runs
+straight into. Here's the honest breakdown.
+
+### ⚠️ Publishing to Play Store — the one real blocker
+
+There's a genuine policy risk worth knowing before anyone invests in a store listing:
+
+1. **No release signing key yet.** The AAB isn't signed with a real upload key — `build.gradle.kts`
+   has no `signingConfig`. A keystore has to be generated
+   (`keytool -genkey -v -keystore kitty-upload.jks -alias kitty -keyalg RSA -keysize 2048 -validity 10000`),
+   wired into a release `signingConfig`, and **backed up** — lose it and the app can never be updated.
+
+2. **🚩 The Accessibility policy blocker.** Kitty drives the phone via the `AccessibilityService` for
+   general automation, **not** to assist users with disabilities. Google Play's policy restricts
+   Accessibility API use to genuine accessibility purposes, and general-automation / agent apps are
+   frequently rejected or removed. The same scrutiny applies to the mic, foreground-service, and
+   notification-listener permissions. **This is the single most likely reason a Play submission
+   fails.** The disclosure / justification strategy has to be resolved first (see
+   [PLATFORM-STRATEGY.md](PLATFORM-STRATEGY.md)). Sideloading / a closed testing track avoids this
+   short-term — which is exactly why Kitty ships as a downloadable APK here instead.
+
+3. **Listing requirements.** A Play listing also needs a privacy policy URL, a Data Safety form
+   (Kitty sends mic audio + screen content to OpenAI / Anthropic / ElevenLabs via the Worker — that
+   must be disclosed), a content rating, screenshots, and a target-audience declaration.
+
+**Bottom line:** the Accessibility policy is why Kitty isn't on the Play Store. Until the disclosure
+strategy is sorted (or Kitty moves to a native agent layer that doesn't lean on the Accessibility
+API), sideloading the APK from [Releases](../../releases/latest) is the way to run it.
 
 ## Architecture At A Glance
 
